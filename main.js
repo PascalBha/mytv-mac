@@ -18,6 +18,80 @@ function cacheDir() {
 }
 const safeKey = (k) => String(k).replace(/[^a-z0-9_.-]/gi, '_').slice(0, 120);
 
+// ---------- VLC intégré (films et séries) ----------
+// VLC est livré avec l'appli. On le lance en plein écran et on suit la lecture
+// par son interface web locale (position, durée) pour la reprise et l'épisode suivant.
+const crypto = require('crypto');
+const Vlc = {
+  proc: null, port: 0, pass: '', timer: null, last: null, job: 0,
+  bin() {
+    if (process.env.VLC_PATH) return process.env.VLC_PATH;
+    const base = app.isPackaged ? path.join(process.resourcesPath, 'vlc') : path.join(__dirname, 'build', 'vlc', process.platform === 'darwin' ? 'mac' : 'win');
+    if (process.platform === 'darwin') return path.join(base, 'VLC.app', 'Contents', 'MacOS', 'VLC');
+    if (process.platform === 'win32') return path.join(base, 'vlc.exe');
+    return '';
+  },
+  available() { const b = this.bin(); return !!b && (b === process.env.VLC_PATH || fs.existsSync(b)); },
+  freePort() {
+    return new Promise((resolve) => {
+      const s = require('net').createServer();
+      s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); });
+    });
+  },
+  status() {
+    return new Promise((resolve) => {
+      const req = http.get({ host: '127.0.0.1', port: this.port, path: '/requests/status.json',
+        headers: { Authorization: 'Basic ' + Buffer.from(':' + this.pass).toString('base64') }, timeout: 2000 }, (res) => {
+        let d = '';
+        res.on('data', (c) => { d += c; });
+        res.on('end', () => { try { resolve(JSON.parse(d)); } catch { resolve(null); } });
+      });
+      req.on('error', () => resolve(null));
+      req.on('timeout', () => { req.destroy(); resolve(null); });
+    });
+  },
+  stop() {
+    clearInterval(this.timer);
+    if (this.proc) { try { this.proc.kill(); } catch {} }
+    this.proc = null;
+  },
+  async play({ url, start = 0, title = '' }) {
+    if (!this.available()) return { ok: false, error: 'VLC absent' };
+    this.stop();
+    const job = ++this.job;
+    this.port = await this.freePort();
+    this.pass = crypto.randomBytes(8).toString('hex');
+    const args = [
+      '--fullscreen', '--play-and-exit', '--no-video-title-show',
+      '--extraintf=http', '--http-host=127.0.0.1', `--http-port=${this.port}`, `--http-password=${this.pass}`,
+    ];
+    if (start > 1) args.push(`--start-time=${Math.floor(start)}`);
+    if (title) args.push(`--meta-title=${title}`);
+    if (process.platform === 'win32') args.push('--no-qt-privacy-ask', '--no-qt-updates-notif', '--qt-continue=0');
+    args.push(url);
+    let p;
+    try { p = spawn(this.bin(), args, { stdio: 'ignore', windowsHide: false }); } catch (e) { return { ok: false, error: String(e) }; }
+    this.proc = p;
+    this.last = { time: start, length: 0 };
+    const send = (ch, v) => { if (win && !win.isDestroyed()) win.webContents.send(ch, v); };
+    p.on('error', (e) => { if (job === this.job) { clearInterval(this.timer); send('vlc:exit', { job, error: String(e), ...this.last }); } });
+    p.on('exit', () => {
+      if (job !== this.job) return;
+      clearInterval(this.timer);
+      this.proc = null;
+      send('vlc:exit', { job, ...this.last });
+      if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.focus(); }
+    });
+    this.timer = setInterval(async () => {
+      const st = await this.status();
+      if (!st || job !== this.job) return;
+      const time = +st.time || 0, length = +st.length || 0;
+      if (length > 0 || time > 0) { this.last = { time, length, state: st.state }; send('vlc:progress', { job, ...this.last }); }
+    }, 3000);
+    return { ok: true, job };
+  },
+};
+
 // ---------- conversion du son avec ffmpeg ----------
 // Le moteur vidéo du Mac (Chromium) ne lit pas le son AC3 / E-AC3 / DTS ni certains .mkv.
 // ffmpeg (fourni avec l'appli) garde l'image telle quelle et convertit le son en AAC, à la volée.
@@ -255,7 +329,11 @@ ipcMain.handle('open:external', (_e, url) => {
   if (/^https?:\/\//.test(url)) shell.openExternal(url);
 });
 // Ouvre un flux dans VLC (s'il est installé) quand le format n'est pas lisible ici
+ipcMain.handle('vlc:available', () => Vlc.available());
+ipcMain.handle('vlc:play', (_e, o) => Vlc.play(o || {}));
+ipcMain.handle('vlc:stop', () => Vlc.stop());
 ipcMain.handle('open:vlc', (_e, url) => new Promise((resolve) => {
+  if (Vlc.available()) { Vlc.play({ url }).then((r) => resolve(!!r.ok)); return; }
   if (process.platform === 'darwin') {
     const p = spawn('open', ['-a', 'VLC', url]);
     p.on('exit', (code) => resolve(code === 0));
@@ -294,4 +372,4 @@ app.whenReady().then(() => {
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 app.on('window-all-closed', () => { Tc.stopAll(); if (process.platform !== 'darwin') app.quit(); });
-app.on('before-quit', () => Tc.stopAll());
+app.on('before-quit', () => { Tc.stopAll(); Vlc.stop(); });

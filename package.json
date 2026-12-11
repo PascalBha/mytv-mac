@@ -1,7 +1,7 @@
 {
   "name": "mytv-mac",
   "productName": "My TV",
-  "version": "1.4.0",
+  "version": "1.6.0",
   "description": "My TV pour Mac et Windows : lecteur IPTV (Xtream Codes et M3U)",
   "author": "Pascal",
   "license": "UNLICENSED",
@@ -9,8 +9,8 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "dist": "node build/get-ffmpeg.js mac && electron-builder --mac --arm64 --x64 --publish never",
-    "dist:win": "node build/get-ffmpeg.js win && electron-builder --win --x64 --publish never"
+    "dist": "node build/get-ffmpeg.js mac && node build/get-vlc.js mac && electron-builder --mac --arm64 --x64 --publish never",
+    "dist:win": "node build/get-ffmpeg.js win && node build/get-vlc.js win && electron-builder --win --x64 --publish never"
   },
   "dependencies": {
     "hls.js": "1.7.5",
@@ -71,6 +71,13 @@
         "to": "ffmpeg",
         "filter": [
           "ffmpeg*"
+        ]
+      },
+      {
+        "from": "build/vlc/${os}",
+        "to": "vlc",
+        "filter": [
+          "**/*"
         ]
       }
     ],

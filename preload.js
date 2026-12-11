@@ -13,6 +13,13 @@ contextBridge.exposeInMainWorld('mac', {
   fullscreen: (on) => ipcRenderer.invoke('win:fullscreen', on),
   onFullscreen: (cb) => ipcRenderer.on('fullscreen', (_e, v) => cb(v)),
   onMenu: (cb) => ipcRenderer.on('menu', (_e, v) => cb(v)),
+  vlc: {
+    available: () => ipcRenderer.invoke('vlc:available'),
+    play: (o) => ipcRenderer.invoke('vlc:play', o),
+    stop: () => ipcRenderer.invoke('vlc:stop'),
+    onProgress: (cb) => ipcRenderer.on('vlc:progress', (_e, v) => cb(v)),
+    onExit: (cb) => ipcRenderer.on('vlc:exit', (_e, v) => cb(v)),
+  },
   transcode: {
     available: () => ipcRenderer.invoke('tc:available'),
     probe: (url) => ipcRenderer.invoke('tc:probe', url),

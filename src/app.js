@@ -50,7 +50,7 @@ const Store = {
 };
 
 const Settings = {
-  defaults: { liveFormat: 'hls', autoNext: true, refreshOnStart: true, volume: 1, muted: false, showClock: true, showBitrate: true },
+  defaults: { liveFormat: 'hls', autoNext: true, refreshOnStart: true, volume: 1, muted: false, showClock: true, showBitrate: true, vodPlayer: 'auto' },
   get(k) { const s = Store.get('settings', {}); return k in s ? s[k] : this.defaults[k]; },
   set(k, v) { const s = Store.get('settings', {}); s[k] = v; Store.set('settings', s); },
 };
@@ -1188,6 +1188,7 @@ const SettingsUi = {
         <div class="st-row"><div class="l"><b>Afficher le débit</b><small>Pendant le direct : barres de signal et débit en Mb/s, en haut à droite.</small></div>${choice('showBitrate', [[true, 'Oui'], [false, 'Non']])}</div>`;
     } else if (this.sec === 'lecture') {
       body = `<div class="st-row"><div class="l"><b>Format des chaînes en direct</b><small>Si une chaîne reste noire, l'autre format est essayé tout seul.</small></div>${choice('liveFormat', [['hls', 'HLS d\'abord'], ['ts', 'TS d\'abord']])}</div>
+        ${window.mac && window.mac.vlc ? `<div class="st-row"><div class="l"><b>Lecteur VLC</b><small>Automatique : lecture dans My TV, et passage tout seul à VLC (inclus) dès qu'un problème est détecté. Toujours : films et séries directement dans VLC.</small></div>${choice('vodPlayer', [['auto', 'Automatique'], ['vlc', 'Toujours'], ['mytv', 'Jamais']])}</div>` : ''}
         <div class="st-row"><div class="l"><b>Épisode suivant automatique</b><small>À la fin d'un épisode, le suivant démarre.</small></div>${choice('autoNext', [[true, 'Oui'], [false, 'Non']])}</div>`;
     } else if (this.sec === 'listes') {
       const up = Lib.updated ? new Date(Lib.updated).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }) : 'jamais';

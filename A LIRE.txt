@@ -1,33 +1,17 @@
-MY TV 1.4 — VERSION WINDOWS (+ toutes les nouveautés Mac 1.2 et 1.3)
-=====================================================================
+MY TV 1.6 (Mac et Windows) — VLC EN SECOURS AUTOMATIQUE
 
-A) ENVOYER LES FICHIERS (dépôt « mytv-mac » sur GitHub)
-  1. Add file > Upload files : glissez main.js, preload.js, package.json, LISEZMOI.md
-     et les dossiers src et build. Commit changes.
+1. Dépôt « mytv-mac » (ou son nouveau nom) sur GitHub : Add file > Upload files.
+2. Glissez TOUT le contenu de ce dossier (main.js, preload.js, package.json,
+   LISEZMOI.md, et les dossiers src et build). Commit changes.
+   Pas besoin de toucher au fichier .github cette fois.
+3. Onglet Actions : attendez la coche verte (20 à 30 minutes).
+4. Releases > dernière version : My-TV-arm64.dmg (Mac puce Apple), My-TV-x64.dmg (Mac Intel),
+   My-TV-Setup.exe (Windows). Les fichiers sont plus gros (VLC est dedans).
+5. Mac : glissez My TV dans Applications (Remplacer), puis dans Terminal :
+     xattr -cr "/Applications/My TV.app"
+   Windows : installez My-TV-Setup.exe par-dessus.
 
-B) REMPLACER LE FICHIER DE COMPILATION (obligatoire, sinon pas de version Windows)
-  2. Sur GitHub, ouvrez .github > workflows > build.yml, cliquez sur le crayon.
-  3. Sélectionnez tout le texte (Cmd + A) et supprimez-le.
-  4. Ouvrez le fichier « build.yml a copier dans GitHub.txt » de ce dossier,
-     copiez tout son contenu et collez-le dans GitHub.
-  5. Commit changes > Commit changes.
-
-C) ATTENDRE
-  6. Onglet Actions : trois étapes (mac, windows, publier). Attendez la coche verte
-     (20 à 30 minutes ; les Mac de GitHub sont parfois longs à se libérer).
-
-D) TÉLÉCHARGER
-  7. Releases > « My TV (version …) » :
-       My-TV-Setup.exe  -> PC Windows 10 / 11
-       My-TV-arm64.dmg  -> Mac avec puce Apple
-       My-TV-x64.dmg    -> Mac Intel
-
-E) INSTALLER SUR WINDOWS
-  8. Double-cliquez sur My-TV-Setup.exe.
-  9. Windows affiche « Windows a protégé votre ordinateur » (l'appli n'est pas signée,
-     c'est normal) : cliquez sur « Informations complémentaires », puis « Exécuter quand même ».
- 10. Suivez l'installation (Suivant > Installer). Une icône My TV est créée sur le bureau.
- 11. Ouvrez My TV et entrez vos identifiants IPTV.
-
-Sur Windows, les raccourcis ⌘ deviennent Ctrl (Ctrl + F rechercher, Ctrl + , réglages).
-La touche F met en plein écran, Échap revient en arrière, comme sur Mac.
+Utilisation : la lecture démarre dans My TV comme d'habitude. Si un problème est détecté
+(pas de son, format illisible, flux qui ne démarre pas), My TV passe tout seul à VLC,
+à la même position. Pour revenir à My TV : quittez VLC (Cmd + Q sur Mac, Alt + F4 sur Windows).
+Réglages > Lecture > Lecteur VLC : Automatique (conseillé) / Toujours / Jamais.

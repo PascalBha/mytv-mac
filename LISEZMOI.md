@@ -12,6 +12,18 @@ on entre ses identifiants une fois, puis on a accès au Direct, aux Films, aux S
 - Direct en HLS puis TS automatiquement si une chaîne reste noire ; « Ouvrir dans VLC » pour les formats que le Mac ne lit pas.
 - Listes enregistrées sur le Mac : l'appli s'ouvre tout de suite, puis met à jour les listes.
 
+## Nouveautés 1.6 — VLC en secours automatique
+- Réglage par défaut « Automatique » : lecture dans My TV ; dès qu'un problème est détecté (son non décodé,
+  format illisible, flux qui ne démarre pas en 8 à 12 s), My TV passe tout seul à VLC, à la même position.
+  Marche pour les films, les séries et le direct.
+- Réglages › Lecture › Lecteur VLC : Automatique / Toujours (films et séries dans VLC) / Jamais.
+
+## Nouveautés 1.5 — VLC intégré
+- VLC (VideoLAN) est inclus dans l'appli, sur Mac et sur Windows : rien à installer.
+- Les films et les séries s'ouvrent dans VLC, en plein écran ; il lit tous les formats.
+- My TV suit la lecture (reprise là où on s'est arrêté, épisode suivant automatique).
+- Réglages › Lecture › Lecteur des films et séries : VLC ou My TV. Le direct reste dans My TV.
+
 ## Nouveautés 1.4 — version Windows
 - La même appli pour Windows 10 et 11 (64 bits) : installateur My-TV-Setup.exe, ffmpeg inclus.
 - Raccourcis avec Ctrl au lieu de ⌘ sur Windows ; « Ouvrir dans VLC » trouve VLC dans Program Files.

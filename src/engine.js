@@ -56,6 +56,11 @@ class Engine {
     this.opts = opts;
     this.url = url;
     this.cands = Engine.candidates(url, !!opts.live, !!opts.preferTs, !!opts.preview);
+    // VLC en secours : dès qu'un problème est détecté, on passe à VLC (au lieu des conversions ffmpeg)
+    if (opts.vlcFallback && !opts.preview) {
+      this.cands = this.cands.filter((c) => !c.type.startsWith('ffmpeg'));
+      this.cands.push({ type: 'vlc', url });
+    }
     this.idx = 0;
     this.ffInfo = null;
     this.lastError = '';
@@ -116,7 +121,7 @@ class Engine {
       return;
     }
     if (this.mode === 'ffmpeg') return;
-    const ffIdx = this.cands.findIndex((c, i) => i > this.idx && c.type === 'ffmpeg');
+    const ffIdx = this.cands.findIndex((c, i) => i > this.idx && (c.type === 'ffmpeg' || c.type === 'vlc'));
     if (ffIdx < 0) return;
     const tok = this.token;
     if (this.audioT) clearTimeout(this.audioT);
@@ -125,8 +130,8 @@ class Engine {
       if (tok !== this.token || v.paused) return;
       const a = v.webkitAudioDecodedByteCount, vid = v.webkitVideoDecodedByteCount;
       if (typeof a === 'number' && a === 0 && vid > 0) {
-        console.warn('Pas de son décodé : conversion avec ffmpeg');
-        this._state('converting');
+        console.warn('Pas de son décodé : ' + this.cands[ffIdx].type);
+        if (this.cands[ffIdx].type !== 'vlc') this._state('converting');
         const at = this.opts.live ? 0 : v.currentTime;
         this.idx = ffIdx;
         this._teardownOnly();
@@ -175,7 +180,15 @@ class Engine {
     this.offset = 0;
     this._state('loading', c);
     // le direct doit montrer une image en 12 s, sinon on change de format
-    const limit = c.type.startsWith('ffmpeg') ? 45000 : this.opts.live ? 12000 : 30000;
+    const toVlc = this.opts.vlcFallback;
+    const limit = c.type.startsWith('ffmpeg') ? 45000 : this.opts.live ? (toVlc ? 8000 : 12000) : (toVlc ? 12000 : 30000);
+    if (c.type === 'vlc') {
+      // la suite se passe dans VLC (lecteur extérieur, livré avec l'appli)
+      this._clearWatch();
+      this.mode = 'vlc';
+      this._state('vlc', { url: c.url, at: this.opts.live ? 0 : (this.opts.startAt || 0) });
+      return;
+    }
     this.watch = setTimeout(() => { if (tok === this.token && v.readyState < 3) this._next('délai dépassé'); }, limit);
 
     const startAt = this.opts.startAt || 0;

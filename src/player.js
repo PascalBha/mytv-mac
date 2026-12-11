@@ -92,6 +92,69 @@ const Player = {
   },
 
   open(o) {
+    // films et séries : avec VLC (intégré à l'appli) si c'est le réglage choisi
+    if (o.kind !== 'live' && Settings.get('vodPlayer') === 'vlc' && this.vlcOk && !o.noVlc) {
+      this.openVlc(o);
+      return;
+    }
+    this.openInternal(o);
+  },
+
+  async openVlc(o) {
+    const ok = await window.mac.vlc.available();
+    if (!ok) { this.openInternal(o); return; }
+    toast('Lecture dans VLC…', 3000);
+    const title = o.kind === 'episode' ? `${o.title || ''} — ${o.sub || ''}` : (o.title || o.item.name);
+    const r = await window.mac.vlc.play({ url: o.url, start: o.startAt || 0, title });
+    if (!r || !r.ok) { toast("VLC n'a pas pu démarrer : lecture dans My TV"); this.openInternal({ ...o, noVlc: true }); return; }
+    this.vlc = { job: r.job, o };
+  },
+  // position envoyée par VLC toutes les 3 s : même historique que le lecteur intégré
+  vlcSave(v, ended) {
+    const cur = this.vlc;
+    if (!cur || v.job !== cur.job) return;
+    const o = cur.o;
+    const dur = v.length || 0;
+    const pos = ended ? dur : v.time || 0;
+    if (!dur || pos < 5) return;
+    if (o.kind === 'movie') History.put({ key: 'movie:' + o.item.id, kind: 'movie', id: o.item.id, name: o.title || o.item.name, logo: o.item.logo, image: o.image, ext: o.item.ext, pos, dur });
+    else if (o.kind === 'episode') {
+      const e = o.item;
+      History.put({ key: 'episode:' + e.id, kind: 'episode', id: e.id, name: e.title, logo: o.series.logo, image: e.image || o.series.logo, ext: e.ext,
+        seriesId: o.series.id, seriesName: o.series.name, season: e.season, epNum: e.num, pos, dur });
+    }
+  },
+  vlcExit(v) {
+    const cur = this.vlc;
+    if (!cur || v.job !== cur.job) return;
+    const ended = cur.o.kind !== 'live' && v.length > 0 && v.time >= v.length - 20;
+    this.vlcSave(v, ended);
+    this.vlc = null;
+    if (v.error) { toast("VLC n'a pas pu démarrer : lecture dans My TV"); this.openInternal({ ...cur.o, noVlc: true }); return; }
+    if (ended && cur.o.next && Settings.get('autoNext')) { toast('Épisode suivant'); cur.o.next(); return; }
+    if (Detail.isOpen()) Detail.render(); else App.render();
+  },
+
+  // problème détecté dans le lecteur My TV : on ferme et on continue dans VLC, à la même position
+  async handOverToVlc(info) {
+    const o = this.o;
+    if (!o) return;
+    this.save();
+    clearInterval(this.saveT); clearInterval(this.epgT); clearInterval(this.rateT);
+    this.engine.stop();
+    this.el.hidden = true;
+    this.o = null;
+    Mac.keepAwake(false);
+    if (this.enteredFull) { this.enteredFull = false; await Mac.fullscreen(false); }
+    toast('Problème de lecture : passage à VLC', 3000);
+    const at = info && info.at ? info.at : 0;
+    const title = o.kind === 'live' ? o.item.name : o.kind === 'episode' ? `${o.title || ''} — ${o.sub || ''}` : (o.title || o.item.name);
+    const r = await window.mac.vlc.play({ url: o.url, start: at, title });
+    if (!r || !r.ok) { this.openInternal({ ...o, noVlc: true, startAt: at }); return; }
+    this.vlc = { job: r.job, o };
+  },
+
+  openInternal(o) {
     if (!this.el) this.init();
     this.o = o;
     const v = this.v;
@@ -110,6 +173,7 @@ const Player = {
       live: o.kind === 'live',
       preferTs: Settings.get('liveFormat') === 'ts',
       startAt: o.startAt || 0,
+      vlcFallback: this.vlcOk && !o.noVlc && Settings.get('vodPlayer') !== 'mytv',
       onState: (s, info) => this.onState(s, info),
     });
     Mac.keepAwake(true);
@@ -177,6 +241,7 @@ const Player = {
   },
 
   onState(s, info) {
+    if (s === 'vlc') { this.handOverToVlc(info); return; }
     if (s === 'loading') $('#pSpinner').hidden = false;
     if (s === 'converting') toast('Son non pris en charge : conversion en cours…', 3500);
     if (s === 'failed') {
@@ -284,7 +349,7 @@ const Player = {
     this.setTitles();
     this.updateFav();
     $('#pEpgNow').textContent = ''; $('#pEpgNext').textContent = ''; $('#pEpgBar').style.width = '0';
-    this.engine.play(o.url, { live: true, preferTs: Settings.get('liveFormat') === 'ts', onState: (s, info) => this.onState(s, info) });
+    this.engine.play(o.url, { live: true, preferTs: Settings.get('liveFormat') === 'ts', vlcFallback: this.vlcOk && Settings.get('vodPlayer') !== 'mytv', onState: (s, info) => this.onState(s, info) });
     this.showUi();
     this.loadEpg();
     this.startRate();
@@ -409,3 +474,9 @@ const Player = {
     if (used) { e.preventDefault(); e.stopPropagation(); this.showUi(); }
   },
 };
+
+if (window.mac && window.mac.vlc) {
+  window.mac.vlc.available().then((ok) => { Player.vlcOk = !!ok; });
+  window.mac.vlc.onProgress((v) => Player.vlcSave(v, false));
+  window.mac.vlc.onExit((v) => Player.vlcExit(v));
+}

@@ -16,6 +16,14 @@ exports.default = async function (context) {
   } else {
     console.warn('Attention : ffmpeg absent de l\'appli');
   }
+  // VLC est déjà signé par VideoLAN ; on le resigne pour que l'ensemble reste cohérent
+  const vlc = path.join(app, 'Contents', 'Resources', 'vlc', 'VLC.app');
+  if (fs.existsSync(vlc)) {
+    try { execSync(`codesign --force --deep --sign - "${vlc}"`, { stdio: 'inherit' }); }
+    catch (e) { console.warn('Signature de VLC impossible (non bloquant) :', e.message); }
+  } else {
+    console.warn('Attention : VLC absent de l\'appli');
+  }
   console.log(`Signature ad hoc : ${app}`);
   execSync(`codesign --force --deep --sign - "${app}"`, { stdio: 'inherit' });
 };
