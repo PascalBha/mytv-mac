@@ -12,6 +12,11 @@ on entre ses identifiants une fois, puis on a accès au Direct, aux Films, aux S
 - Direct en HLS puis TS automatiquement si une chaîne reste noire ; « Ouvrir dans VLC » pour les formats que le Mac ne lit pas.
 - Listes enregistrées sur le Mac : l'appli s'ouvre tout de suite, puis met à jour les listes.
 
+## Nouveautés 1.7 — secours dans la fenêtre de My TV
+- En cas de problème (son AC3/DTS, HEVC, format illisible), le lecteur de secours intégré prend le relais
+  dans la fenêtre de My TV, avec les mêmes commandes (il décode avec ffmpeg, le même moteur que VLC).
+- La fenêtre VLC ne s'ouvre plus qu'en tout dernier recours (réglage « Jamais » pour ne jamais l'ouvrir).
+
 ## Nouveautés 1.6 — VLC en secours automatique
 - Réglage par défaut « Automatique » : lecture dans My TV ; dès qu'un problème est détecté (son non décodé,
   format illisible, flux qui ne démarre pas en 8 à 12 s), My TV passe tout seul à VLC, à la même position.

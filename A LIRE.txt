@@ -1,17 +1,9 @@
-MY TV 1.6 (Mac et Windows) — VLC EN SECOURS AUTOMATIQUE
+MY TV 1.7 (Mac et Windows) — LECTEUR DE SECOURS DANS LA FENÊTRE DE MY TV
 
-1. Dépôt « mytv-mac » (ou son nouveau nom) sur GitHub : Add file > Upload files.
-2. Glissez TOUT le contenu de ce dossier (main.js, preload.js, package.json,
-   LISEZMOI.md, et les dossiers src et build). Commit changes.
-   Pas besoin de toucher au fichier .github cette fois.
-3. Onglet Actions : attendez la coche verte (20 à 30 minutes).
-4. Releases > dernière version : My-TV-arm64.dmg (Mac puce Apple), My-TV-x64.dmg (Mac Intel),
-   My-TV-Setup.exe (Windows). Les fichiers sont plus gros (VLC est dedans).
-5. Mac : glissez My TV dans Applications (Remplacer), puis dans Terminal :
+1. Dépôt « mytv-mac » sur GitHub : Add file > Upload files.
+2. Glissez TOUT le contenu de ce dossier (main.js, preload.js, package.json, LISEZMOI.md,
+   et les dossiers src et build). Commit changes.
+3. Onglet Actions : attendez la coche verte (la partie Mac peut attendre un moment en « Queued »).
+4. Releases > dernière version : My-TV-arm64.dmg (Mac) ou My-TV-Setup.exe (Windows).
+   Mac : glissez dans Applications (Remplacer), puis dans Terminal :
      xattr -cr "/Applications/My TV.app"
-   Windows : installez My-TV-Setup.exe par-dessus.
-
-Utilisation : la lecture démarre dans My TV comme d'habitude. Si un problème est détecté
-(pas de son, format illisible, flux qui ne démarre pas), My TV passe tout seul à VLC,
-à la même position. Pour revenir à My TV : quittez VLC (Cmd + Q sur Mac, Alt + F4 sur Windows).
-Réglages > Lecture > Lecteur VLC : Automatique (conseillé) / Toujours / Jamais.

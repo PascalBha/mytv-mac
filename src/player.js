@@ -243,7 +243,7 @@ const Player = {
   onState(s, info) {
     if (s === 'vlc') { this.handOverToVlc(info); return; }
     if (s === 'loading') $('#pSpinner').hidden = false;
-    if (s === 'converting') toast('Son non pris en charge : conversion en cours…', 3500);
+    if (s === 'converting') toast('Format difficile : passage au lecteur de secours intégré…', 3500);
     if (s === 'failed') {
       $('#pSpinner').hidden = true;
       const code = info && info.code;

@@ -56,11 +56,9 @@ class Engine {
     this.opts = opts;
     this.url = url;
     this.cands = Engine.candidates(url, !!opts.live, !!opts.preferTs, !!opts.preview);
-    // VLC en secours : dès qu'un problème est détecté, on passe à VLC (au lieu des conversions ffmpeg)
-    if (opts.vlcFallback && !opts.preview) {
-      this.cands = this.cands.filter((c) => !c.type.startsWith('ffmpeg'));
-      this.cands.push({ type: 'vlc', url });
-    }
+    // En cas de problème : d'abord le lecteur de secours intégré (même moteur de décodage que VLC,
+    // dans la fenêtre de My TV, avec les mêmes commandes), puis la fenêtre VLC en tout dernier recours.
+    if (opts.vlcFallback && !opts.preview) this.cands.push({ type: 'vlc', url });
     this.idx = 0;
     this.ffInfo = null;
     this.lastError = '';
@@ -180,8 +178,7 @@ class Engine {
     this.offset = 0;
     this._state('loading', c);
     // le direct doit montrer une image en 12 s, sinon on change de format
-    const toVlc = this.opts.vlcFallback;
-    const limit = c.type.startsWith('ffmpeg') ? 45000 : this.opts.live ? (toVlc ? 8000 : 12000) : (toVlc ? 12000 : 30000);
+    const limit = c.type.startsWith('ffmpeg') ? 40000 : this.opts.live ? 8000 : 12000;
     if (c.type === 'vlc') {
       // la suite se passe dans VLC (lecteur extérieur, livré avec l'appli)
       this._clearWatch();
