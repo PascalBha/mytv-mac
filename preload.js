@@ -12,4 +12,10 @@ contextBridge.exposeInMainWorld('mac', {
   fullscreen: (on) => ipcRenderer.invoke('win:fullscreen', on),
   onFullscreen: (cb) => ipcRenderer.on('fullscreen', (_e, v) => cb(v)),
   onMenu: (cb) => ipcRenderer.on('menu', (_e, v) => cb(v)),
+  transcode: {
+    available: () => ipcRenderer.invoke('tc:available'),
+    probe: (url) => ipcRenderer.invoke('tc:probe', url),
+    url: (url, start, info, live) => ipcRenderer.invoke('tc:url', url, start, info, live),
+    stop: () => ipcRenderer.invoke('tc:stop'),
+  },
 });

@@ -12,6 +12,12 @@ on entre ses identifiants une fois, puis on a accès au Direct, aux Films, aux S
 - Direct en HLS puis TS automatiquement si une chaîne reste noire ; « Ouvrir dans VLC » pour les formats que le Mac ne lit pas.
 - Listes enregistrées sur le Mac : l'appli s'ouvre tout de suite, puis met à jour les listes.
 
+## Son AC3 / DTS (version 1.1)
+Le moteur vidéo du Mac ne lit pas le son AC3, E-AC3 ou DTS (fréquent dans les .mkv et sur certaines chaînes).
+L'appli contient ffmpeg : les .mkv passent directement par lui, et si une vidéo démarre sans son,
+l'appli bascule toute seule sur ffmpeg à la même position. L'image n'est pas réencodée, seul le son est
+converti en AAC. ffmpeg est téléchargé pendant la compilation (build/get-ffmpeg.js).
+
 ## Commandes
 Clavier (comme Netflix sur ordinateur) : Espace = pause, ← → = 10 s (Maj : 1 min), ↑ ↓ = volume ou chaîne (direct),
 F = plein écran, M = son, N = épisode suivant, Échap = retour, ⌘F ou / = recherche, ⌘, = réglages.

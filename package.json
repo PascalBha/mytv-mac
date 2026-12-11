@@ -1,7 +1,7 @@
 {
   "name": "mytv-mac",
   "productName": "My TV",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "My TV pour Mac : lecteur IPTV (Xtream Codes et M3U)",
   "author": "Pascal",
   "license": "UNLICENSED",
@@ -9,7 +9,7 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder --mac --arm64 --x64 --publish never"
+    "dist": "node build/get-ffmpeg.js && electron-builder --mac --arm64 --x64 --publish never"
   },
   "dependencies": {
     "hls.js": "1.7.5",
@@ -63,6 +63,15 @@
         }
       ]
     },
-    "afterPack": "build/adhoc-sign.js"
+    "afterPack": "build/adhoc-sign.js",
+    "extraResources": [
+      {
+        "from": "build/ffmpeg/${arch}",
+        "to": "ffmpeg",
+        "filter": [
+          "ffmpeg"
+        ]
+      }
+    ]
   }
 }

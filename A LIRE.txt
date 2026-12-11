@@ -1,65 +1,13 @@
-MY TV POUR MAC — MODE D'EMPLOI
-==============================
+MY TV POUR MAC 1.1 — LE SON DES FILMS (AC3 / DTS)
 
-Étape 1 — Créer un nouveau dépôt sur GitHub
-  - github.com > bouton « + » en haut à droite > New repository
-  - Nom : mytv-mac
-  - Cochez « Public » (sinon le lien de téléchargement demande d'être connecté)
-  - Ne cochez rien d'autre > Create repository
-
-Étape 2 — Envoyer les fichiers
-  - Sur la page du dépôt : lien « uploading an existing file »
-    (ou Add file > Upload files)
-  - Ouvrez ce dossier « MyTV Mac » et glissez TOUT son contenu dans la page :
-      .github   build   src   .gitignore   LISEZMOI.md
-      main.js   preload.js   package.json
-  - IMPORTANT : le dossier « .github » est caché.
-      Sur Mac : dans le Finder, appuyez sur Cmd + Maj + . (point) pour voir les fichiers cachés.
-      Sur Windows : Explorateur > Affichage > cochez « Éléments masqués ».
-    Sans ce dossier, rien ne se compile.
-  - En bas : Commit changes
-
-Étape 3 — Attendre la compilation (environ 10 minutes)
-  - Onglet « Actions » du dépôt : attendez la coche verte.
-  - Si l'onglet Actions ne montre rien, c'est que le dossier .github n'est pas parti :
-    refaites l'étape 2 avec les fichiers cachés visibles.
-
-Étape 4 — Télécharger l'appli sur le Mac
-  - Sur la page du dépôt, à droite : « Releases » > la dernière version.
-  - Prenez le bon fichier :
-      My-TV-arm64.dmg  -> Mac avec puce Apple (M1, M2, M3, M4…)
-      My-TV-x64.dmg    -> Mac Intel
-    (Pour savoir : menu Pomme  > À propos de ce Mac > ligne « Puce » ou « Processeur »)
-
-Étape 5 — Installer
-  - Ouvrez le fichier .dmg, glissez « My TV » sur le dossier « Applications ».
-  - Éjectez le disque « My TV » (flèche dans la barre latérale du Finder).
-
-Étape 6 — Première ouverture (une seule fois)
-  - Ouvrez My TV depuis Applications. Le Mac affiche un message de blocage
-    (l'appli n'est pas vendue sur l'App Store) : cliquez « Terminé » ou « OK ».
-  - Allez dans Réglages Système > Confidentialité et sécurité, descendez :
-    à côté de « My TV a été bloqué », cliquez « Ouvrir quand même », puis confirmez.
-  - Si le Mac dit que l'appli est « endommagée » : ouvrez l'app Terminal et tapez
-      xattr -cr "/Applications/My TV.app"
-    puis Entrée, et rouvrez My TV.
-
-Étape 7 — Se connecter
-  - Entrez l'adresse du serveur (avec le port, ex. http://exemple.com:8080),
-    votre nom d'utilisateur et votre mot de passe IPTV > Se connecter.
-    (Ou onglet « Lien M3U » si vous avez un lien.)
-  - Les listes se chargent (barre en haut), c'est prêt.
-
-COMMANDES
-  Souris : clic pour choisir, second clic ou double-clic sur une chaîne = plein écran,
-           double-clic sur la vidéo = plein écran, molette = volume.
-  Clavier : flèches pour se déplacer, Entrée pour ouvrir, Échap pour revenir.
-  Lecture : Espace = pause, ← → = 10 s (Maj : 1 min), ↑ ↓ = volume (films)
-            ou chaîne précédente / suivante (direct), + − = volume, M = son,
-            F = plein écran, N = épisode suivant.
-  Pavé numérique : tapez un numéro de chaîne (dans le Direct ou pendant le direct).
-  Cmd + F ou / = rechercher, Cmd + , = réglages.
-  La liste complète est dans Réglages > Raccourcis.
-
-Si un film ne se lit pas (certains .mkv), le bouton « Ouvrir dans VLC » le lance
-dans VLC (gratuit sur videolan.org).
+1. Sur GitHub, dépôt « mytv-mac » : Add file > Upload files.
+2. Glissez TOUT le contenu de ce dossier (main.js, preload.js, package.json,
+   LISEZMOI.md, et les dossiers src et build). Les fichiers sont remplacés.
+   Pas besoin de toucher au fichier .github cette fois.
+3. Commit changes, puis onglet Actions : attendez la coche verte (15 à 20 minutes).
+4. Releases > la dernière version > téléchargez à nouveau My-TV-arm64.dmg (puce Apple)
+   ou My-TV-x64.dmg (Intel).
+5. Quittez My TV (Cmd + Q), ouvrez le .dmg, glissez My TV dans Applications
+   et choisissez « Remplacer ».
+6. Terminal :  xattr -cr "/Applications/My TV.app"   puis Entrée.
+7. Ouvrez My TV : vos identifiants, favoris et historique sont gardés.

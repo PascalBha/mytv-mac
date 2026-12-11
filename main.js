@@ -18,6 +18,103 @@ function cacheDir() {
 }
 const safeKey = (k) => String(k).replace(/[^a-z0-9_.-]/gi, '_').slice(0, 120);
 
+// ---------- conversion du son avec ffmpeg ----------
+// Le moteur vidéo du Mac (Chromium) ne lit pas le son AC3 / E-AC3 / DTS ni certains .mkv.
+// ffmpeg (fourni avec l'appli) garde l'image telle quelle et convertit le son en AAC, à la volée.
+const http = require('http');
+const Tc = {
+  server: null, port: 0, jobs: new Map(), procs: new Map(), seq: 0,
+  bin() {
+    if (process.env.FFMPEG_PATH) return process.env.FFMPEG_PATH;
+    if (app.isPackaged) return path.join(process.resourcesPath, 'ffmpeg', 'ffmpeg');
+    const local = path.join(__dirname, 'build', 'ffmpeg', process.arch, 'ffmpeg');
+    return fs.existsSync(local) ? local : 'ffmpeg';
+  },
+  available() {
+    const b = this.bin();
+    return b === 'ffmpeg' || fs.existsSync(b);
+  },
+  inputArgs(url) {
+    const a = ['-hide_banner', '-nostdin', '-user_agent', USER_AGENT];
+    if (/^https?:/i.test(url)) a.push('-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '4', '-rw_timeout', '20000000');
+    return a;
+  },
+  probe(url) {
+    return new Promise((resolve) => {
+      const args = [...this.inputArgs(url), '-analyzeduration', '4000000', '-probesize', '4000000', '-i', url];
+      let err = '';
+      let p;
+      try { p = spawn(this.bin(), args); } catch (e) { return resolve({ ok: false, error: String(e) }); }
+      const t = setTimeout(() => { try { p.kill('SIGKILL'); } catch {} }, 25000);
+      p.stderr.on('data', (d) => { err += d; if (err.length > 200000) err = err.slice(-200000); });
+      p.on('error', (e) => { clearTimeout(t); resolve({ ok: false, error: String(e) }); });
+      p.on('close', () => {
+        clearTimeout(t);
+        const dm = err.match(/Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/);
+        const duration = dm ? (+dm[1]) * 3600 + (+dm[2]) * 60 + parseFloat(dm[3]) : 0;
+        const streams = [];
+        const re = /Stream #0:(\d+)(?:\[[^\]]*\])?(?:\(([a-z]{2,3})\))?:\s*(Video|Audio):\s*([a-z0-9_]+)/gi;
+        let m;
+        while ((m = re.exec(err))) streams.push({ index: +m[1], lang: (m[2] || '').toLowerCase(), type: m[3], codec: m[4].toLowerCase() });
+        const video = streams.find((s) => s.type === 'Video' && !/mjpeg|png|bmp/.test(s.codec));
+        const audios = streams.filter((s) => s.type === 'Audio');
+        const audio = audios.find((s) => ['fre', 'fra', 'fr'].includes(s.lang)) || audios[0];
+        if (!video && !audio) return resolve({ ok: false, error: (err.split('\n').filter((l) => /error|invalid|refused|denied|not found|403|404/i.test(l)).pop() || 'flux illisible').trim() });
+        resolve({ ok: true, duration, video, audio, audios });
+      });
+    });
+  },
+  makeUrl(url, start, info, live) {
+    const id = String(++this.seq);
+    this.jobs.set(id, { url, start: Math.max(0, +start || 0), info, live });
+    if (this.jobs.size > 20) this.jobs.delete(this.jobs.keys().next().value);
+    return `http://127.0.0.1:${this.port}/tc/${id}`;
+  },
+  args(job) {
+    const { url, start, info, live } = job;
+    const a = [...this.inputArgs(url), '-loglevel', 'error'];
+    if (start > 0 && !live) a.push('-ss', String(start));
+    a.push('-i', url);
+    if (info.video) a.push('-map', `0:${info.video.index}`);
+    if (info.audio) a.push('-map', `0:${info.audio.index}`);
+    if (info.video) {
+      const c = info.video.codec;
+      if (c === 'h264') a.push('-c:v', 'copy');
+      else if (c === 'hevc' || c === 'h265') a.push('-c:v', 'copy', '-tag:v', 'hvc1');
+      else a.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-pix_fmt', 'yuv420p');
+    }
+    if (info.audio) a.push('-c:a', 'aac', '-b:a', '192k', '-ac', '2');
+    a.push('-sn', '-dn', '-max_muxing_queue_size', '4096',
+      '-f', 'mp4', '-movflags', 'frag_keyframe+empty_moov+default_base_moof', '-frag_duration', '2000000', 'pipe:1');
+    return a;
+  },
+  stopAll() {
+    for (const p of this.procs.values()) { try { p.kill('SIGKILL'); } catch {} }
+    this.procs.clear();
+  },
+  start() {
+    this.server = http.createServer((req, res) => {
+      const m = req.url.match(/^\/tc\/(\d+)/);
+      const job = m && this.jobs.get(m[1]);
+      if (!job) { res.writeHead(404); return res.end(); }
+      // un seul flux converti à la fois (les abonnements IPTV limitent les connexions)
+      this.stopAll();
+      const p = spawn(this.bin(), this.args(job));
+      this.procs.set(m[1], p);
+      let errTxt = '';
+      p.stderr.on('data', (d) => { errTxt = (errTxt + d).slice(-4000); });
+      p.on('close', (code) => { this.procs.delete(m[1]); if (code && errTxt) console.warn('ffmpeg :', errTxt.trim()); });
+      p.on('error', () => { try { res.destroy(); } catch {} });
+      res.writeHead(200, { 'Content-Type': 'video/mp4', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
+      p.stdout.pipe(res);
+      const kill = () => { try { p.kill('SIGKILL'); } catch {} };
+      req.on('close', kill);
+      res.on('close', kill);
+    });
+    this.server.listen(0, '127.0.0.1', () => { this.port = this.server.address().port; });
+  },
+};
+
 function createWindow() {
   win = new BrowserWindow({
     width: 1360,
@@ -147,6 +244,10 @@ ipcMain.handle('power:block', (_e, on) => {
   if (on && sleepBlock === null) sleepBlock = powerSaveBlocker.start('prevent-display-sleep');
   if (!on && sleepBlock !== null) { powerSaveBlocker.stop(sleepBlock); sleepBlock = null; }
 });
+ipcMain.handle('tc:available', () => Tc.available());
+ipcMain.handle('tc:probe', (_e, url) => Tc.probe(url));
+ipcMain.handle('tc:url', (_e, url, start, info, live) => Tc.makeUrl(url, start, info, live));
+ipcMain.handle('tc:stop', () => Tc.stopAll());
 ipcMain.handle('win:fullscreen', (_e, on) => {
   if (!win) return false;
   if (typeof on === 'boolean') win.setFullScreen(on);
@@ -156,7 +257,9 @@ ipcMain.handle('win:fullscreen', (_e, on) => {
 app.whenReady().then(() => {
   setupNetwork();
   setupMenu();
+  Tc.start();
   createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
-app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+app.on('window-all-closed', () => { Tc.stopAll(); if (process.platform !== 'darwin') app.quit(); });
+app.on('before-quit', () => Tc.stopAll());

@@ -61,7 +61,7 @@ const Player = {
     const bar = $('#pBar');
     const posAt = (e) => { const r = bar.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); };
     bar.addEventListener('pointerdown', (e) => {
-      if (!isFinite(v.duration)) return;
+      if (!this.engine.seekable) return;
       bar.setPointerCapture(e.pointerId);
       bar.classList.add('drag');
       this.dragging = true;
@@ -70,7 +70,8 @@ const Player = {
     bar.addEventListener('pointermove', (e) => {
       const p = posAt(e);
       const h = $('#pHover');
-      if (isFinite(v.duration)) { h.hidden = false; h.style.left = p * 100 + '%'; h.textContent = fmtTime(p * v.duration); }
+      const D = this.engine.duration;
+      if (isFinite(D)) { h.hidden = false; h.style.left = p * 100 + '%'; h.textContent = fmtTime(p * D); }
       if (this.dragging) this.dragTo(p);
     });
     bar.addEventListener('pointerleave', () => { $('#pHover').hidden = true; });
@@ -78,7 +79,7 @@ const Player = {
       if (!this.dragging) return;
       this.dragging = false;
       bar.classList.remove('drag');
-      v.currentTime = posAt(e) * v.duration;
+      this.engine.seek(posAt(e) * this.engine.duration);
     };
     bar.addEventListener('pointerup', end);
     bar.addEventListener('pointercancel', end);
@@ -148,12 +149,13 @@ const Player = {
 
   onState(s, info) {
     if (s === 'loading') $('#pSpinner').hidden = false;
+    if (s === 'converting') toast('Son non pris en charge : conversion en cours…', 3500);
     if (s === 'failed') {
       $('#pSpinner').hidden = true;
       const code = info && info.code;
       let msg;
       if (this.o.kind === 'live') msg = "Cette chaîne ne répond pas pour le moment (les deux formats ont été essayés). Elle est peut-être hors service, ou votre abonnement est déjà utilisé sur un autre appareil.";
-      else if (code === 4 || code === 3) msg = "Ce fichier vidéo n'est pas lisible ici (souvent un .mkv avec un son AC3/DTS). Ouvrez-le dans VLC, qui lit tous les formats.";
+      else if (code === 4 || code === 3) msg = "Ce fichier vidéo n'est pas lisible ici, même après conversion. Ouvrez-le dans VLC, qui lit tous les formats.";
       else msg = "La vidéo ne se charge pas. Le serveur ne répond pas ou le fichier n'existe plus.";
       $('#pErrorText').textContent = msg;
       $('#pError').hidden = false;
@@ -171,33 +173,34 @@ const Player = {
   updatePlay() { $('#pPlay use').setAttribute('href', this.v.paused ? '#i-play' : '#i-pause'); },
 
   seekBy(s) {
-    const v = this.v;
-    if (!this.o || this.o.kind === 'live' || !isFinite(v.duration)) return;
-    v.currentTime = Math.min(v.duration - 1, Math.max(0, v.currentTime + s));
+    if (!this.o || this.o.kind === 'live' || !this.engine.seekable) return;
+    // en mode conversion, plusieurs appuis rapides = un seul saut
+    this._seekTarget = (this._seekT ? this._seekTarget : this.engine.time) + s;
+    clearTimeout(this._seekT);
+    const target = this._seekTarget;
+    this.dragTo(Math.min(1, Math.max(0, target / this.engine.duration)));
+    this._seekT = setTimeout(() => { this._seekT = null; this.engine.seek(target); }, this.engine.mode === 'ffmpeg' ? 450 : 0);
     this.flash(s < 0 ? 'i-rew' : 'i-fwd', `${s > 0 ? '+' : '−'}${Math.abs(s) >= 60 ? Math.abs(s) / 60 + ' min' : Math.abs(s) + ' s'}`);
     this.showUi();
   },
   dragTo(p) {
-    const v = this.v;
     $('#pFill').style.width = p * 100 + '%';
     $('#pKnob').style.left = p * 100 + '%';
-    $('#pPos').textContent = fmtTime(p * v.duration);
+    $('#pPos').textContent = fmtTime(p * this.engine.duration);
   },
 
   updateTime() {
     const v = this.v;
-    if (!this.o || this.o.kind === 'live' || this.dragging) return;
-    const d = v.duration;
-    if (!isFinite(d) || d <= 0) { $('#pPos').textContent = fmtTime(v.currentTime); $('#pRemain').textContent = ''; $('#pEnd').textContent = ''; return; }
-    const p = v.currentTime / d;
+    if (!this.o || this.o.kind === 'live' || this.dragging || this._seekT) return;
+    const d = this.engine.duration, t = this.engine.time;
+    if (!isFinite(d) || d <= 0) { $('#pPos').textContent = fmtTime(t); $('#pRemain').textContent = ''; $('#pEnd').textContent = ''; return; }
+    const p = Math.min(1, t / d);
     $('#pFill').style.width = p * 100 + '%';
     $('#pKnob').style.left = p * 100 + '%';
-    let buf = 0;
-    for (let i = 0; i < v.buffered.length; i++) if (v.buffered.start(i) <= v.currentTime + 1) buf = Math.max(buf, v.buffered.end(i));
-    $('#pBuf').style.width = Math.min(100, (buf / d) * 100) + '%';
-    $('#pPos').textContent = fmtTime(v.currentTime);
-    $('#pRemain').textContent = '-' + fmtTime(d - v.currentTime);
-    $('#pEnd').textContent = 'Fin à ' + fmtClock(new Date(Date.now() + ((d - v.currentTime) / (v.playbackRate || 1)) * 1000));
+    $('#pBuf').style.width = Math.min(100, (this.engine.bufferedEnd / d) * 100) + '%';
+    $('#pPos').textContent = fmtTime(t);
+    $('#pRemain').textContent = '-' + fmtTime(d - t);
+    $('#pEnd').textContent = 'Fin à ' + fmtClock(new Date(Date.now() + ((d - t) / (v.playbackRate || 1)) * 1000));
     if (this.o.next) $('#pNext').hidden = false;
   },
 
@@ -319,8 +322,8 @@ const Player = {
   save(ended) {
     const o = this.o, v = this.v;
     if (!o || o.kind === 'live') return;
-    const dur = isFinite(v.duration) ? v.duration : 0;
-    const pos = ended ? dur : v.currentTime;
+    const dur = isFinite(this.engine.duration) ? this.engine.duration : 0;
+    const pos = ended ? dur : this.engine.time;
     if (!dur || pos < 5) return;
     if (o.kind === 'movie') {
       History.put({ key: 'movie:' + o.item.id, kind: 'movie', id: o.item.id, name: o.title || o.item.name, logo: o.item.logo, image: o.image, ext: o.item.ext, pos, dur });

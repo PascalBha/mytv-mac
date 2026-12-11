@@ -663,7 +663,7 @@ const LiveView = {
     spin.hidden = false;
     $('#pvBox').style.backgroundImage = '';
     App.preview.play(it.url || Api.streamUrl('live', it.id), {
-      live: true, preferTs: Settings.get('liveFormat') === 'ts',
+      live: true, preview: true, preferTs: Settings.get('liveFormat') === 'ts',
       onState: (s) => { const sp = $('#pvSpin'); if (sp) sp.hidden = s === 'playing' || s === 'failed'; if (s === 'failed' && $('#pvBox')) $('#pvBox').style.backgroundImage = it.logo ? `url('${it.logo}')` : ''; },
     });
   },
