@@ -8,8 +8,15 @@ permissions:
   contents: write
 
 jobs:
+  # Deux sortes de Mac en même temps (puce Apple et Intel) : le premier libre fait le travail.
+  # Si GitHub n'a pas de Mac d'un des deux types, l'autre suffit.
   mac:
-    runs-on: macos-15-intel
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-26-intel]
+    continue-on-error: true
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -23,7 +30,7 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       - uses: actions/upload-artifact@v4
         with:
-          name: mac
+          name: mac-${{ matrix.os }}
           path: |
             dist/My-TV-arm64.dmg
             dist/My-TV-x64.dmg
@@ -48,7 +55,7 @@ jobs:
 
   publier:
     needs: [mac, windows]
-    if: ${{ !cancelled() && (needs.mac.result == 'success' || needs.windows.result == 'success') }}
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
