@@ -41,7 +41,10 @@ const Player = {
     $('#pRetry').onclick = () => { $('#pError').hidden = true; $('#pSpinner').hidden = false; this.engine.retry(); };
     $('#pVlc').onclick = async () => {
       const ok = await Mac.openVlc(this.o.url);
-      if (ok) { toast('Ouvert dans VLC'); this.close(); } else toast("VLC n'est pas installé : téléchargez-le sur videolan.org", 4000);
+      if (ok) { toast('Ouvert dans VLC'); this.close(); return; }
+      if (await Dialog.confirm("VLC n'est pas installé", "VLC est un lecteur gratuit qui lit tous les formats. Ouvrir la page de téléchargement ? Une fois installé, revenez sur ce film et cliquez à nouveau sur « Ouvrir dans VLC ».", 'Télécharger VLC', false)) {
+        Mac.openExternal('https://www.videolan.org/vlc/');
+      }
     };
 
     // souris : clic = pause, double-clic = plein écran, molette = volume
@@ -113,6 +116,7 @@ const Player = {
     this.showUi();
     clearInterval(this.saveT);
     this.saveT = setInterval(() => this.save(), 5000);
+    this.startRate();
     if (o.kind === 'live') this.loadEpg();
     document.activeElement && document.activeElement.blur();
   },
@@ -133,6 +137,7 @@ const Player = {
     this.save();
     clearInterval(this.saveT);
     clearInterval(this.epgT);
+    clearInterval(this.rateT);
     this.engine.stop();
     this.el.hidden = true;
     this.el.classList.remove('hide-ui');
@@ -147,6 +152,30 @@ const Player = {
     else App.render();
   },
 
+  // débit réel mesuré sur les données décodées (comme les barres de la Fire TV)
+  startRate() {
+    clearInterval(this.rateT);
+    const box = $('#pRate');
+    box.hidden = true;
+    if (!this.o || this.o.kind !== 'live' || !Settings.get('showBitrate')) return;
+    let last = null, avg = 0;
+    this.rateT = setInterval(() => {
+      const v = this.v;
+      const bytes = (v.webkitVideoDecodedByteCount || 0) + (v.webkitAudioDecodedByteCount || 0);
+      if (last !== null && bytes >= last && !v.paused) {
+        const mbps = ((bytes - last) * 8) / 1e6;
+        avg = avg ? avg * 0.6 + mbps * 0.4 : mbps;
+        const bars = avg <= 0.05 ? 0 : avg < 1 ? 1 : avg < 2 ? 2 : avg < 4 ? 3 : avg < 7 ? 4 : 5;
+        box.querySelectorAll('.bars i').forEach((el, i) => el.classList.toggle('on', i < bars));
+        box.classList.toggle('low', bars <= 1);
+        box.classList.toggle('mid', bars === 2);
+        $('#pRateV').textContent = avg.toFixed(1).replace('.', ',') + ' Mb/s';
+        box.hidden = false;
+      }
+      last = bytes;
+    }, 1000);
+  },
+
   onState(s, info) {
     if (s === 'loading') $('#pSpinner').hidden = false;
     if (s === 'converting') toast('Son non pris en charge : conversion en cours…', 3500);
@@ -155,9 +184,12 @@ const Player = {
       const code = info && info.code;
       let msg;
       if (this.o.kind === 'live') msg = "Cette chaîne ne répond pas pour le moment (les deux formats ont été essayés). Elle est peut-être hors service, ou votre abonnement est déjà utilisé sur un autre appareil.";
+      else if (info && info.detail && info.detail.open) msg = "Le serveur n'ouvre pas ce film pour le moment (abonnement déjà utilisé sur un autre appareil, ou fichier retiré). Réessayez dans un instant.";
       else if (code === 4 || code === 3) msg = "Ce fichier vidéo n'est pas lisible ici, même après conversion. Ouvrez-le dans VLC, qui lit tous les formats.";
       else msg = "La vidéo ne se charge pas. Le serveur ne répond pas ou le fichier n'existe plus.";
       $('#pErrorText').textContent = msg;
+      const det = (this.engine.lastError || (info && info.detail && info.detail.message) || '').toString();
+      $('#pErrorDetail').textContent = det ? 'Détail : ' + det.slice(0, 300) : '';
       $('#pError').hidden = false;
       this.showUi(true);
     }
@@ -255,11 +287,12 @@ const Player = {
     this.engine.play(o.url, { live: true, preferTs: Settings.get('liveFormat') === 'ts', onState: (s, info) => this.onState(s, info) });
     this.showUi();
     this.loadEpg();
+    this.startRate();
   },
   numKey(d) {
     this.numBuf = (this.numBuf + d).slice(-4);
     const n = +this.numBuf;
-    const it = Lib.live.items.find((x) => x.num === n);
+    const it = Parental.filter('live', Lib.live.items).find((x) => x.num === n);
     const box = $('#pNumber');
     box.innerHTML = `${esc(this.numBuf)}<small>${it ? esc(it.name) : '…'}</small>`;
     box.hidden = false;
@@ -272,9 +305,9 @@ const Player = {
     const n = +this.numBuf;
     this.numBuf = '';
     if (!n || !this.o) return;
-    const it = Lib.live.items.find((x) => x.num === n);
+    const it = Parental.filter('live', Lib.live.items).find((x) => x.num === n);
     if (!it) { toast(`Pas de chaîne ${n}`); return; }
-    if (!this.o.list.includes(it)) this.o.list = Lib.live.items;
+    if (!this.o.list.includes(it)) this.o.list = Parental.filter('live', Lib.live.items);
     this.switchTo(it);
   },
   async loadEpg() {

@@ -15,7 +15,8 @@ contextBridge.exposeInMainWorld('mac', {
   transcode: {
     available: () => ipcRenderer.invoke('tc:available'),
     probe: (url) => ipcRenderer.invoke('tc:probe', url),
-    url: (url, start, info, live) => ipcRenderer.invoke('tc:url', url, start, info, live),
+    url: (url, start, info, live, encode) => ipcRenderer.invoke('tc:url', url, start, info, live, encode),
+    lastError: () => ipcRenderer.invoke('tc:lastError'),
     stop: () => ipcRenderer.invoke('tc:stop'),
   },
 });

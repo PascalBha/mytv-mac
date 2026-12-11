@@ -25,7 +25,7 @@ class Engine {
     video.addEventListener('waiting', () => this._state('waiting'));
     video.addEventListener('error', () => {
       const c = this.cands[this.idx];
-      if (c && (c.type === 'native' || c.type === 'ffmpeg') && this.video.getAttribute('src')) this._next(c.type, video.error);
+      if (c && (c.type === 'native' || c.type.startsWith('ffmpeg')) && this.video.getAttribute('src')) this._next(c.type, video.error);
     });
   }
 
@@ -34,12 +34,12 @@ class Engine {
   static candidates(url, live, preferTs, preview) {
     const u = url.split('?')[0].toLowerCase();
     const ext = (u.match(/\.([a-z0-9]{2,4})$/) || [])[1] || '';
-    const ff = Engine.canFfmpeg && !preview ? [{ type: 'ffmpeg', url }] : [];
+    const ff = Engine.canFfmpeg && !preview ? [{ type: 'ffmpeg', url }, { type: 'ffmpeg-enc', url }] : [];
     if (live && (ext === 'ts' || ext === 'm3u8')) {
       const q = url.includes('?') ? url.slice(url.indexOf('?')) : '';
       const b = url.split('?')[0].replace(/\.(ts|m3u8)$/i, '');
       const hls = { type: 'hls', url: b + '.m3u8' + q }, ts = { type: 'ts', url: b + '.ts' + q };
-      const ffc = ff.length ? [{ type: 'ffmpeg', url: b + '.ts' + q }] : [];
+      const ffc = ff.length ? [{ type: 'ffmpeg', url: b + '.ts' + q }, { type: 'ffmpeg-enc', url: b + '.ts' + q }] : [];
       if (ext === 'm3u8') return [hls, ts, ...ffc];
       return preferTs ? [ts, hls, ...ffc] : [hls, ts, ...ffc];
     }
@@ -58,6 +58,7 @@ class Engine {
     this.cands = Engine.candidates(url, !!opts.live, !!opts.preferTs, !!opts.preview);
     this.idx = 0;
     this.ffInfo = null;
+    this.lastError = '';
     this._start();
   }
 
@@ -101,7 +102,20 @@ class Engine {
 
   // image mais pas de son (AC3, DTS…) : on bascule sur ffmpeg à la même position
   _audioCheck() {
-    if (this.mode === 'ffmpeg' || this.opts.preview) return;
+    if (this.opts.preview) return;
+    const cur = this.cands[this.idx];
+    // conversion du son seulement, mais image non décodée (HEVC 10 bits, Dolby Vision…) : on réencode l'image
+    if (cur && cur.type === 'ffmpeg') {
+      const tok = this.token;
+      if (this.audioT) clearTimeout(this.audioT);
+      this.audioT = setTimeout(() => {
+        const v = this.video;
+        if (tok !== this.token || v.paused) return;
+        if (v.webkitVideoDecodedByteCount === 0 && this.ffInfo && this.ffInfo.video) this._next('image non décodée');
+      }, 4000);
+      return;
+    }
+    if (this.mode === 'ffmpeg') return;
     const ffIdx = this.cands.findIndex((c, i) => i > this.idx && c.type === 'ffmpeg');
     if (ffIdx < 0) return;
     const tok = this.token;
@@ -135,7 +149,10 @@ class Engine {
       setTimeout(() => { if (tok === this.token) this._start(); }, 400);
     } else {
       this._teardownOnly();
-      this._state('failed', { why, detail, code: detail && detail.code });
+      const T = window.mac && window.mac.transcode;
+      const fail = () => { if (tok === this.token) this._state('failed', { why, detail, code: detail && detail.code }); };
+      if (T && T.lastError && !this.lastError) T.lastError().then((e) => { this.lastError = e; fail(); }, fail);
+      else fail();
     }
   }
 
@@ -154,17 +171,17 @@ class Engine {
     const c = this.cands[this.idx];
     const v = this.video;
     const tok = ++this.token;
-    this.mode = c.type;
+    this.mode = c.type.startsWith('ffmpeg') ? 'ffmpeg' : c.type;
     this.offset = 0;
     this._state('loading', c);
     // le direct doit montrer une image en 12 s, sinon on change de format
-    const limit = c.type === 'ffmpeg' ? 45000 : this.opts.live ? 12000 : 30000;
+    const limit = c.type.startsWith('ffmpeg') ? 45000 : this.opts.live ? 12000 : 30000;
     this.watch = setTimeout(() => { if (tok === this.token && v.readyState < 3) this._next('délai dépassé'); }, limit);
 
     const startAt = this.opts.startAt || 0;
     const go = () => { const p = v.play(); if (p && p.catch) p.catch(() => {}); };
 
-    if (c.type === 'ffmpeg') {
+    if (c.type.startsWith('ffmpeg')) {
       this._ffStart(startAt, tok);
     } else if (c.type === 'hls') {
       if (!window.Hls || !Hls.isSupported()) { this._next('hls indisponible'); return; }
@@ -215,13 +232,19 @@ class Engine {
     if (!this.ffInfo || this.ffInfo.url !== c.url) {
       const info = await T.probe(c.url);
       if (tok !== this.token) return;
-      if (!info || !info.ok) { this._next('ffmpeg', { message: info && info.error }); return; }
+      if (!info || !info.ok) {
+        // le flux ne s'ouvre pas du tout : inutile d'essayer de réencoder
+        this.cands = this.cands.filter((x, i) => i <= this.idx || !x.type.startsWith('ffmpeg'));
+        this.lastError = info && info.error;
+        this._next('ffmpeg', { message: info && info.error, open: true });
+        return;
+      }
       this.ffInfo = { ...info, url: c.url };
       this.ffDur = info.duration || 0;
     }
     this.mode = 'ffmpeg';
     this.offset = this.opts.live ? 0 : Math.max(0, at || 0);
-    const src = await T.url(c.url, this.offset, this.ffInfo, !!this.opts.live);
+    const src = await T.url(c.url, this.offset, this.ffInfo, !!this.opts.live, c.type === 'ffmpeg-enc');
     if (tok !== this.token) return;
     try { v.pause(); } catch {}
     v.src = src;

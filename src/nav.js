@@ -15,7 +15,7 @@ const Nav = (() => {
   }
 
   function root() {
-    for (const id of ['settings', 'detail']) {
+    for (const id of ['dialog', 'menu', 'settings', 'detail']) {
       const el = document.getElementById(id);
       if (el && !el.hidden) return el;
     }

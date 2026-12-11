@@ -34,7 +34,7 @@
   <section id="login" hidden>
     <div class="login-card">
       <div class="brand big"><svg><use href="#i-tv"/></svg><span><i>My</i> TV</span></div>
-      <p class="login-sub">Entrez les identifiants de votre abonnement IPTV.</p>
+      <p class="login-sub" id="loginSub">Entrez les identifiants de votre abonnement IPTV.</p>
       <div class="seg" id="loginTabs">
         <button class="seg-b on" data-type="xtream">Xtream Codes</button>
         <button class="seg-b" data-type="m3u">Lien M3U</button>
@@ -50,6 +50,7 @@
         </div>
         <p id="loginError" class="error" hidden></p>
         <button type="submit" class="btn primary wide" id="loginBtn">Se connecter</button>
+        <button type="button" class="btn wide" id="loginCancel" style="margin-top:8px" hidden>Annuler</button>
       </form>
       <p class="hint">Astuce : un lien « get.php?username=…&amp;password=… » est reconnu comme un compte Xtream (guide TV compris).</p>
     </div>
@@ -58,7 +59,7 @@
   <!-- Application -->
   <section id="app" hidden>
     <header id="topbar">
-      <div class="brand"><svg><use href="#i-tv"/></svg><span><i>My</i> TV</span></div>
+      <button class="brand" id="btnHome" title="Accueil"><svg><use href="#i-tv"/></svg><span><i>My</i> TV</span></button>
       <nav id="tabs">
         <button class="tab" data-view="home">Accueil</button>
         <button class="tab" data-view="live">Direct</button>
@@ -70,6 +71,7 @@
       <label class="searchbox"><svg><use href="#i-search"/></svg><input id="search" placeholder="Rechercher une chaîne, un film, une série" spellcheck="false"></label>
       <div id="clock"></div>
       <button class="iconbtn" id="btnSettings" title="Réglages (⌘,)"><svg><use href="#i-gear"/></svg></button>
+      <button class="profile" id="btnProfile" title="Profil et comptes"><span class="av" id="pfAv"></span><span class="pname" id="pfName"></span><svg class="chev"><use href="#i-down"/></svg></button>
     </header>
     <div id="loadbar" hidden><div></div><span></span></div>
     <main id="view"></main>
@@ -86,6 +88,7 @@
     <div id="pNumber" hidden></div>
     <div id="pError" hidden>
       <p id="pErrorText"></p>
+      <small id="pErrorDetail"></small>
       <div class="row">
         <button class="btn primary" id="pRetry">Réessayer</button>
         <button class="btn" id="pVlc">Ouvrir dans VLC</button>
@@ -96,6 +99,7 @@
       <div class="p-top">
         <button class="iconbtn" id="pBack" title="Retour (Échap)"><svg><use href="#i-back"/></svg></button>
         <div class="p-titles"><div id="pTitle"></div><div id="pSub"></div></div>
+        <div id="pRate" hidden title="Débit de la chaîne"><span class="bars"><i></i><i></i><i></i><i></i><i></i></span><span id="pRateV"></span></div>
         <div id="pClock"></div>
       </div>
       <div class="p-bottom">
@@ -128,6 +132,8 @@
     </div>
   </section>
 
+  <div id="menu" class="menu" hidden></div>
+  <section id="dialog" class="overlay" hidden></section>
   <div id="toast"></div>
 
   <script src="../node_modules/hls.js/dist/hls.min.js"></script>

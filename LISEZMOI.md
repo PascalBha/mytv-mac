@@ -12,6 +12,22 @@ on entre ses identifiants une fois, puis on a accès au Direct, aux Films, aux S
 - Direct en HLS puis TS automatiquement si une chaîne reste noire ; « Ouvrir dans VLC » pour les formats que le Mac ne lit pas.
 - Listes enregistrées sur le Mac : l'appli s'ouvre tout de suite, puis met à jour les listes.
 
+## Nouveautés 1.3 — contrôle parental (comme sur la Fire TV)
+- Code à 4 chiffres pour les catégories adultes (repérées par leur nom : adulte, XXX, +18…), créé au premier accès.
+- Tant que le code n'est pas saisi, les contenus adultes sont masqués de « Tous », de la recherche, de l'accueil,
+  des favoris et des numéros de chaîne ; le verrou revient au retour à l'accueil.
+- Réglages › Contrôle parental : activer / désactiver (code demandé), changer le code (ancien code demandé).
+
+## Nouveautés 1.2
+- Lecture de secours : si l'image n'est pas lisible (HEVC 10 bits, Dolby Vision, MPEG-2…), elle est
+  réencodée par la puce vidéo du Mac ; le serveur est réinterrogé plusieurs fois s'il refuse d'ouvrir.
+- Flèches retour cliquables partout (la barre de titre du Mac ne les bloque plus).
+- Réglages › Affichage : afficher l'heure, afficher le débit du direct (barres + Mb/s).
+- Plusieurs comptes : ajouter, renommer, utiliser, supprimer ; modifier les identifiants.
+- Profil en haut à droite avec votre nom (cliquer pour le changer, changer de compte, se déconnecter).
+- « Actualiser maintenant » affiche le pourcentage.
+- Clic sur le logo My TV = retour à l'accueil ; « Mes favoris » en tête de l'accueil.
+
 ## Son AC3 / DTS (version 1.1)
 Le moteur vidéo du Mac ne lit pas le son AC3, E-AC3 ou DTS (fréquent dans les .mkv et sur certaines chaînes).
 L'appli contient ffmpeg : les .mkv passent directement par lui, et si une vidéo démarre sans son,

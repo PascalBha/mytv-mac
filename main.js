@@ -28,7 +28,7 @@ const Tc = {
     if (process.env.FFMPEG_PATH) return process.env.FFMPEG_PATH;
     if (app.isPackaged) return path.join(process.resourcesPath, 'ffmpeg', 'ffmpeg');
     const local = path.join(__dirname, 'build', 'ffmpeg', process.arch, 'ffmpeg');
-    return fs.existsSync(local) ? local : 'ffmpeg';
+    return process.platform === 'darwin' && fs.existsSync(local) ? local : 'ffmpeg';
   },
   available() {
     const b = this.bin();
@@ -39,7 +39,17 @@ const Tc = {
     if (/^https?:/i.test(url)) a.push('-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '4', '-rw_timeout', '20000000');
     return a;
   },
-  probe(url) {
+  // l'abonnement peut encore compter la connexion précédente : on réessaie un peu plus tard
+  async probe(url) {
+    let r;
+    for (let i = 0; i < 3; i++) {
+      r = await this.probeOnce(url);
+      if (r.ok) return r;
+      await new Promise((ok) => setTimeout(ok, 1500 * (i + 1)));
+    }
+    return r;
+  },
+  probeOnce(url) {
     return new Promise((resolve) => {
       const args = [...this.inputArgs(url), '-analyzeduration', '4000000', '-probesize', '4000000', '-i', url];
       let err = '';
@@ -59,19 +69,19 @@ const Tc = {
         const video = streams.find((s) => s.type === 'Video' && !/mjpeg|png|bmp/.test(s.codec));
         const audios = streams.filter((s) => s.type === 'Audio');
         const audio = audios.find((s) => ['fre', 'fra', 'fr'].includes(s.lang)) || audios[0];
-        if (!video && !audio) return resolve({ ok: false, error: (err.split('\n').filter((l) => /error|invalid|refused|denied|not found|403|404/i.test(l)).pop() || 'flux illisible').trim() });
+        if (!video && !audio) return resolve({ ok: false, error: this.lastError = (err.split('\n').filter((l) => /error|invalid|refused|denied|not found|403|404/i.test(l)).pop() || 'flux illisible').trim() });
         resolve({ ok: true, duration, video, audio, audios });
       });
     });
   },
-  makeUrl(url, start, info, live) {
+  makeUrl(url, start, info, live, encode) {
     const id = String(++this.seq);
-    this.jobs.set(id, { url, start: Math.max(0, +start || 0), info, live });
+    this.jobs.set(id, { url, start: Math.max(0, +start || 0), info, live, encode: !!encode });
     if (this.jobs.size > 20) this.jobs.delete(this.jobs.keys().next().value);
     return `http://127.0.0.1:${this.port}/tc/${id}`;
   },
   args(job) {
-    const { url, start, info, live } = job;
+    const { url, start, info, live, encode } = job;
     const a = [...this.inputArgs(url), '-loglevel', 'error'];
     if (start > 0 && !live) a.push('-ss', String(start));
     a.push('-i', url);
@@ -79,9 +89,14 @@ const Tc = {
     if (info.audio) a.push('-map', `0:${info.audio.index}`);
     if (info.video) {
       const c = info.video.codec;
-      if (c === 'h264') a.push('-c:v', 'copy');
-      else if (c === 'hevc' || c === 'h265') a.push('-c:v', 'copy', '-tag:v', 'hvc1');
-      else a.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-pix_fmt', 'yuv420p');
+      if (!encode && c === 'h264') a.push('-c:v', 'copy');
+      else if (!encode && (c === 'hevc' || c === 'h265')) a.push('-c:v', 'copy', '-tag:v', 'hvc1');
+      else {
+        // image réencodée en H.264 (puce vidéo du Mac : rapide et peu gourmand), 1080p maximum
+        a.push('-vf', "scale='min(1920,iw)':-2", '-pix_fmt', 'yuv420p');
+        if (process.platform === 'darwin') a.push('-c:v', 'h264_videotoolbox', '-b:v', '8M', '-maxrate', '10M', '-allow_sw', '1', '-realtime', '1');
+        else a.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21');
+      }
     }
     if (info.audio) a.push('-c:a', 'aac', '-b:a', '192k', '-ac', '2');
     a.push('-sn', '-dn', '-max_muxing_queue_size', '4096',
@@ -103,7 +118,7 @@ const Tc = {
       this.procs.set(m[1], p);
       let errTxt = '';
       p.stderr.on('data', (d) => { errTxt = (errTxt + d).slice(-4000); });
-      p.on('close', (code) => { this.procs.delete(m[1]); if (code && errTxt) console.warn('ffmpeg :', errTxt.trim()); });
+      p.on('close', (code) => { this.procs.delete(m[1]); if (code && errTxt) { this.lastError = errTxt.trim().split('\n').slice(-3).join(' '); console.warn('ffmpeg :', errTxt.trim()); } });
       p.on('error', () => { try { res.destroy(); } catch {} });
       res.writeHead(200, { 'Content-Type': 'video/mp4', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
       p.stdout.pipe(res);
@@ -246,7 +261,8 @@ ipcMain.handle('power:block', (_e, on) => {
 });
 ipcMain.handle('tc:available', () => Tc.available());
 ipcMain.handle('tc:probe', (_e, url) => Tc.probe(url));
-ipcMain.handle('tc:url', (_e, url, start, info, live) => Tc.makeUrl(url, start, info, live));
+ipcMain.handle('tc:url', (_e, url, start, info, live, encode) => Tc.makeUrl(url, start, info, live, encode));
+ipcMain.handle('tc:lastError', () => Tc.lastError || '');
 ipcMain.handle('tc:stop', () => Tc.stopAll());
 ipcMain.handle('win:fullscreen', (_e, on) => {
   if (!win) return false;

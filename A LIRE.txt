@@ -1,4 +1,4 @@
-MY TV POUR MAC 1.1 — LE SON DES FILMS (AC3 / DTS)
+MY TV POUR MAC 1.3 — CONTRÔLE PARENTAL (contient aussi toute la 1.2)
 
 1. Sur GitHub, dépôt « mytv-mac » : Add file > Upload files.
 2. Glissez TOUT le contenu de ce dossier (main.js, preload.js, package.json,

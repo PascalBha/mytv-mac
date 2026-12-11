@@ -50,7 +50,7 @@ const Store = {
 };
 
 const Settings = {
-  defaults: { liveFormat: 'hls', autoNext: true, refreshOnStart: true, volume: 1, muted: false },
+  defaults: { liveFormat: 'hls', autoNext: true, refreshOnStart: true, volume: 1, muted: false, showClock: true, showBitrate: true },
   get(k) { const s = Store.get('settings', {}); return k in s ? s[k] : this.defaults[k]; },
   set(k, v) { const s = Store.get('settings', {}); s[k] = v; Store.set('settings', s); },
 };
@@ -58,8 +58,34 @@ const Settings = {
 // ---------- compte et serveur ----------
 const Account = {
   get() { return Store.get('account', null); },
-  set(a) { Store.set('account', a); },
+  list() {
+    let l = Store.get('accounts', null);
+    if (!l) { const a = this.get(); l = a ? [a] : []; Store.set('accounts', l); }
+    return l;
+  },
+  // ajoute (ou met à jour) un compte et le rend actif
+  set(a) {
+    const id = this.id(a);
+    const l = this.list();
+    const i = l.findIndex((x) => this.id(x) === id);
+    if (i >= 0) l[i] = a; else l.push(a);
+    Store.set('accounts', l);
+    Store.set('account', a);
+  },
+  replace(old, a) {
+    const l = this.list();
+    const i = l.findIndex((x) => this.id(x) === this.id(old));
+    if (i >= 0) l[i] = a; else l.push(a);
+    Store.set('accounts', l);
+    Store.set('account', a);
+  },
+  remove(a) {
+    Store.set('accounts', this.list().filter((x) => this.id(x) !== this.id(a)));
+    if (this.get() && this.id(this.get()) === this.id(a)) Store.del('account');
+  },
   clear() { Store.del('account'); },
+  host(a) { try { return new URL(a.type === 'm3u' ? a.m3u : a.server).host; } catch { return ''; } },
+  label(a) { return a.name || (a.type === 'm3u' ? `Playlist · ${this.host(a)}` : `${a.user} · ${this.host(a)}`); },
   id(a = this.get()) {
     if (!a) return 'none';
     const s = a.type === 'm3u' ? a.m3u : `${a.server}|${a.user}`;
@@ -167,6 +193,7 @@ const Lib = {
   setData(kind, data) {
     this[kind] = data;
     data.index = new Map(data.items.map((it) => [String(it.id), it]));
+    data.adultCats = new Set(data.cats.filter((c) => Parental.isAdultName(c.name)).map((c) => c.id));
     data.byCat = new Map();
     for (const it of data.items) {
       if (!data.byCat.has(it.cat)) data.byCat.set(it.cat, []);
@@ -266,6 +293,107 @@ function parseM3u(txt) {
 }
 
 // ---------- favoris et historique ----------
+// nom du profil affiché en haut à droite (comme sur la Fire TV)
+const Profile = {
+  name() { return Store.get('profileName', '') || 'Profil'; },
+  setName(n) { Store.set('profileName', String(n || '').trim().slice(0, 30)); },
+  initial() { return (this.name().trim()[0] || 'P').toUpperCase(); },
+};
+
+// ---------- contrôle parental (comme sur la Fire TV) ----------
+// Un code à 4 chiffres protège les catégories adultes. Une fois le code saisi, elles restent ouvertes
+// jusqu'au retour à l'accueil.
+const Parental = {
+  re: /adult|adulte|xxx|porn|\+ ?18|18 ?\+|for adults|erotic|érotique|erotique|playboy|brazzers|hustler|dorcel|redlight/i,
+  unlocked: false,
+  isAdultName(n) { return !!n && this.re.test(n); },
+  get enabled() { return Store.get('parental.on', true); },
+  set enabled(v) { Store.set('parental.on', !!v); this.unlocked = false; },
+  get hasPin() { return !!Store.get('parental.pin', ''); },
+  get locked() { return this.enabled && !this.unlocked; },
+  async hash(pin) {
+    const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('mytv-parental:' + pin));
+    return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
+  },
+  async check(pin) { return this.hasPin && Store.get('parental.pin', '') === (await this.hash(pin)); },
+  async setPin(pin) { Store.set('parental.pin', pin ? await this.hash(pin) : ''); this.unlocked = false; },
+  isAdult(kind, it) { return !!(it && Lib[kind] && Lib[kind].adultCats && Lib[kind].adultCats.has(it.cat)); },
+  // garde les éléments visibles (les adultes disparaissent tant que c'est verrouillé)
+  filter(kind, list) { return this.locked ? list.filter((it) => !this.isAdult(kind, it)) : list; },
+  // demande le code (ou le crée la première fois) ; renvoie vrai si c'est ouvert
+  async unlock() {
+    if (!this.locked) return true;
+    if (!this.hasPin) {
+      const a = await Dialog.pin('Créer le code parental', 'Choisissez un code à 4 chiffres pour protéger les contenus adultes.');
+      if (a === null) return false;
+      const b = await Dialog.pin('Confirmer le code', 'Tapez le même code une deuxième fois.');
+      if (b === null) return false;
+      if (a !== b) { toast('Les deux codes ne sont pas identiques'); return false; }
+      await this.setPin(a);
+      this.unlocked = true;
+      toast('Code parental créé');
+      return true;
+    }
+    for (let i = 0; i < 3; i++) {
+      const c = await Dialog.pin('Contenu adulte', i ? 'Code incorrect, réessayez.' : 'Entrez le code parental à 4 chiffres.');
+      if (c === null) return false;
+      if (await this.check(c)) { this.unlocked = true; return true; }
+    }
+    toast('Code incorrect');
+    return false;
+  },
+};
+
+// petite fenêtre de saisie / confirmation (les fenêtres du navigateur ne marchent pas dans l'appli)
+const Dialog = {
+  open({ title, text = '', value = null, placeholder = '', ok = 'OK', cancel = 'Annuler', danger = false }) {
+    return new Promise((resolve) => {
+      const el = $('#dialog');
+      el.innerHTML = `<div class="dlg-box"><h3>${esc(title)}</h3>${text ? `<p>${esc(text)}</p>` : ''}
+        ${value !== null ? `<input id="dlgIn" value="${esc(value)}" placeholder="${esc(placeholder)}" spellcheck="false">` : ''}
+        <div class="row"><button class="btn" data-dlg="0">${esc(cancel)}</button><button class="btn primary" data-dlg="1" ${danger ? 'style="background:#E5484D;color:#fff"' : ''}>${esc(ok)}</button></div></div>`;
+      el.hidden = false;
+      const input = $('#dlgIn');
+      const done = (yes) => { el.hidden = true; el.innerHTML = ''; document.removeEventListener('keydown', key, true); resolve(yes ? (input ? input.value : true) : null); };
+      const key = (e) => {
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); }
+        else if (e.key === 'Enter' && (!document.activeElement || document.activeElement.tagName !== 'BUTTON' || document.activeElement.dataset.dlg === '1')) { e.preventDefault(); e.stopPropagation(); done(true); }
+      };
+      document.addEventListener('keydown', key, true);
+      el.onclick = (e) => { const b = e.target.closest('[data-dlg]'); if (b) done(b.dataset.dlg === '1'); };
+      setTimeout(() => (input || el.querySelector('[data-dlg="1"]')).focus(), 30);
+      if (input) input.select();
+    });
+  },
+  confirm(title, text, ok = 'Confirmer', danger = true) { return this.open({ title, text, ok, danger }); },
+  // code à 4 chiffres masqué (clavier ou pavé numérique), validé tout seul au 4e chiffre
+  pin(title, text) {
+    return new Promise((resolve) => {
+      const el = $('#dialog');
+      el.innerHTML = `<div class="dlg-box" style="text-align:center"><h3>${esc(title)}</h3><p>${esc(text || '')}</p>
+        <div class="pin">${'<span></span>'.repeat(4)}</div>
+        <div class="row" style="justify-content:center"><button class="btn" data-dlg="0">Annuler</button></div></div>`;
+      el.hidden = false;
+      let v = '';
+      const dots = [...el.querySelectorAll('.pin span')];
+      const draw = () => dots.forEach((d, i) => d.classList.toggle('on', i < v.length));
+      const done = (r) => { el.hidden = true; el.innerHTML = ''; document.removeEventListener('keydown', key, true); resolve(r); };
+      const key = (e) => {
+        e.preventDefault(); e.stopPropagation();
+        if (e.key === 'Escape') return done(null);
+        if (e.key === 'Backspace') { v = v.slice(0, -1); draw(); return; }
+        if (/^[0-9]$/.test(e.key) && v.length < 4) {
+          v += e.key; draw();
+          if (v.length === 4) setTimeout(() => done(v), 150);
+        }
+      };
+      document.addEventListener('keydown', key, true);
+      el.onclick = (e) => { if (e.target.closest('[data-dlg]')) done(null); };
+      draw();
+    });
+  },
+};
+
 const Fav = {
   all() { return Store.get('fav.' + Account.id(), []); },
   key: (kind, id) => `${kind}:${id}`,
@@ -374,10 +502,49 @@ const App = {
     });
     setInterval(() => this.tick(), 10000);
     this.tick();
+    this.applyDisplay();
+    this.updateProfile();
     if (Account.get()) this.enter();
     else Login.show();
   },
 
+  applyDisplay() {
+    const on = Settings.get('showClock');
+    $('#clock').hidden = !on;
+    $('#pClock').hidden = !on;
+  },
+  updateProfile() {
+    $('#pfAv').textContent = Profile.initial();
+    $('#pfName').textContent = Profile.name();
+  },
+  resetLib() { for (const k of KINDS) Lib.setData(k, { cats: [], items: [] }); Lib.loaded = false; Lib.updated = 0; },
+  async switchAccount(a) {
+    if (Player.o) await Player.close();
+    this.stopPreview();
+    Detail.isOpen() && Detail.close();
+    SettingsUi.isOpen() && SettingsUi.close();
+    Menu.close();
+    Store.set('account', a);
+    this.resetLib();
+    this.liveSel = null;
+    this.catSel = { live: '*', movie: '*', series: '*' };
+    this.view = 'home';
+    toast('Compte : ' + Account.label(a));
+    this.enter();
+  },
+  async logout() {
+    const cur = Account.get();
+    if (!cur) return Login.show();
+    if (!(await Dialog.confirm('Se déconnecter ?', `Le compte « ${Account.label(cur)} » sera retiré de ce Mac.`, 'Se déconnecter'))) return;
+    if (Player.o) await Player.close();
+    SettingsUi.close(); Menu.close();
+    this.stopPreview();
+    Account.remove(cur);
+    this.resetLib();
+    const next = Account.list()[0];
+    if (next) this.switchAccount(next);
+    else Login.show();
+  },
   tick() {
     const t = fmtClock(new Date());
     $('#clock').textContent = t;
@@ -399,7 +566,13 @@ const App = {
     const bar = $('#loadbar');
     bar.hidden = false;
     try {
-      await Lib.refresh((label, p) => { bar.querySelector('span').textContent = label; bar.style.setProperty('--p', Math.round(p * 100) + '%'); bar.firstElementChild.style.setProperty('--p', Math.round(p * 100) + '%'); });
+      this.refreshPct = 0;
+      await Lib.refresh((label, p) => {
+        this.refreshPct = Math.round(p * 100);
+        bar.querySelector('span').textContent = `${label} ${this.refreshPct} %`;
+        bar.firstElementChild.style.setProperty('--p', this.refreshPct + '%');
+        if (SettingsUi.isOpen() && SettingsUi.sec === 'listes') SettingsUi.render();
+      });
       if (loud) toast('Listes à jour');
       this.render();
     } catch (e) {
@@ -413,6 +586,7 @@ const App = {
   },
 
   go(view) {
+    if (view === 'home') Parental.unlocked = false;
     if (view !== 'search') { this.searchQ = ''; $('#search').value = ''; }
     if (view !== 'live') this.stopPreview();
     this.view = view;
@@ -458,8 +632,8 @@ const App = {
 
   liveList() {
     const cat = this.catSel.live;
-    const items = cat === '*' ? Lib.live.items : cat === 'fav' ? Fav.all().filter((f) => f.kind === 'live').map((f) => Lib.find('live', f.id) || f) : (Lib.live.byCat.get(cat) || []);
-    return items;
+    const items = cat === '*' ? Parental.filter('live', Lib.live.items) : cat === 'fav' ? Fav.all().filter((f) => f.kind === 'live').map((f) => Lib.find('live', f.id) || f) : (Lib.live.byCat.get(cat) || []);
+    return cat === 'fav' ? Parental.filter('live', items) : items;
   },
 
   async playLive(it, list) {
@@ -477,12 +651,28 @@ const App = {
 // ---------- connexion ----------
 const Login = {
   type: 'xtream',
-  show() {
-    $('#app').hidden = true;
+  mode: '',
+  editing: null,
+  // mode : '' (première connexion), 'add' (ajouter un compte), 'edit' (modifier les identifiants)
+  show(mode = '', acc = null) {
+    this.mode = Account.get() ? mode : '';
+    this.editing = acc;
+    $('#app').hidden = !!this.mode ? false : true;
     $('#login').hidden = false;
+    $('#login').style.zIndex = 80;
     $('#loginError').hidden = true;
-    setTimeout(() => $('#fServer').focus(), 50);
+    $('#loginCancel').hidden = !this.mode;
+    $('#loginSub').textContent = this.mode === 'add' ? 'Ajoutez un autre abonnement IPTV.' : this.mode === 'edit' ? 'Modifiez les identifiants de ce compte.' : 'Entrez les identifiants de votre abonnement IPTV.';
+    $('#loginBtn').textContent = this.mode === 'edit' ? 'Enregistrer' : 'Se connecter';
+    const a = this.mode === 'edit' ? acc : null;
+    $('#fServer').value = a && a.server ? a.server : '';
+    $('#fUser').value = a && a.user ? a.user : '';
+    $('#fPass').value = a && a.pass ? a.pass : '';
+    $('#fM3u').value = a && a.m3u ? a.m3u : '';
+    this.setType(a && a.type === 'm3u' ? 'm3u' : 'xtream');
+    setTimeout(() => $(this.type === 'm3u' ? '#fM3u' : '#fServer').focus(), 50);
   },
+  cancel() { $('#login').hidden = true; this.mode = ''; },
   setType(t) {
     this.type = t;
     $$('#loginTabs .seg-b').forEach((b) => b.classList.toggle('on', b.dataset.type === t));
@@ -504,9 +694,11 @@ const Login = {
     const btn = $('#loginBtn');
     btn.disabled = true;
     btn.textContent = 'Connexion…';
+    const prev = Account.get();
+    if (this.editing && this.editing.name) acc.name = this.editing.name;
     try {
       if (acc.type === 'xtream') {
-        Account.set(acc);
+        Store.set('account', acc); // essai avec ces identifiants
         const j = await Api.json(Api.url(), { tries: 2, timeout: 20000 });
         const ui = j && j.user_info;
         if (!ui || String(ui.auth) === '0') throw new Error('Identifiants refusés par le serveur.');
@@ -515,17 +707,21 @@ const Login = {
       } else {
         const txt = await Api.fetchText(acc.m3u, { tries: 1, timeout: 60000 });
         if (!/#EXTM3U|#EXTINF/.test(txt)) throw new Error("Ce lien ne renvoie pas une playlist M3U.");
-        Account.set(acc);
       }
-      App.view = 'home';
-      App.enter();
+      if (this.mode === 'edit' && this.editing) Account.replace(this.editing, acc);
+      else Account.set(acc);
+      const wasMode = this.mode;
+      this.mode = '';
+      $('#loginCancel').hidden = true;
+      if (wasMode) { $('#login').hidden = true; App.switchAccount(acc); }
+      else { App.view = 'home'; App.enter(); }
     } catch (e) {
-      Account.clear();
+      if (prev) Store.set('account', prev); else Account.clear();
       this.fail(e.status ? `Le serveur a répondu « ${e.status} ». Vérifiez l'adresse et les identifiants.`
         : e.name === 'AbortError' || e.message === 'Failed to fetch' ? "Serveur injoignable. Vérifiez l'adresse (avec le port, par exemple :8080)." : (e.message || String(e)));
     } finally {
       btn.disabled = false;
-      btn.textContent = 'Se connecter';
+      btn.textContent = this.mode === 'edit' ? 'Enregistrer' : 'Se connecter';
     }
   },
   fail(msg) { const e = $('#loginError'); e.textContent = msg; e.hidden = false; },
@@ -535,14 +731,16 @@ const Login = {
 const HomeView = {
   render(v) {
     const hist = History.all();
-    const resume = hist.filter((h) => h.kind !== 'live' && History.resumable(h)).slice(0, 20);
-    const recentLive = hist.filter((h) => h.kind === 'live').slice(0, 15).map((h) => Lib.find('live', h.id)).filter(Boolean);
-    const favs = Fav.all().slice(0, 30);
-    const newest = (k) => [...Lib[k].items].sort((a, b) => (b.added || 0) - (a.added || 0)).slice(0, 30);
+    const adultHist = (h) => Parental.locked && (h.kind === 'live' ? Parental.isAdult('live', Lib.find('live', h.id)) : h.kind === 'movie' ? Parental.isAdult('movie', Lib.find('movie', h.id)) : Parental.isAdult('series', Lib.find('series', h.seriesId)));
+    const resume = hist.filter((h) => h.kind !== 'live' && History.resumable(h) && !adultHist(h)).slice(0, 20);
+    const recentLive = Parental.filter('live', hist.filter((h) => h.kind === 'live').slice(0, 15).map((h) => Lib.find('live', h.id)).filter(Boolean));
+    const favs = Fav.all().filter((f) => !(Parental.locked && Parental.isAdult(f.kind, Lib.find(f.kind, f.id)))).slice(0, 30);
+    const newest = (k) => Parental.filter(k, [...Lib[k].items]).sort((a, b) => (b.added || 0) - (a.added || 0)).slice(0, 30);
     const movies = newest('movie'), series = newest('series');
     const hero = resume[0] ? null : movies.find((m) => m.logo);
 
     const shelf = (title, html) => html ? `<section class="shelf"><h3>${title}</h3><div class="shelf-row">${html}</div></section>` : '';
+    const favShelf = favHtmlFn(favs);
     const resumeHtml = resume.map((h) => {
       const pct = Math.round((h.pos / h.dur) * 100);
       const sub = h.kind === 'episode' ? `${h.seriesName || ''} · S${h.season || '?'} É${h.epNum || '?'}` : `Reste ${fmtTime(h.dur - h.pos)}`;
@@ -561,9 +759,9 @@ const HomeView = {
     v.innerHTML = `<div class="home">
       ${resume[0] ? this.heroResume(resume[0]) : hero ? this.heroMovie(hero) : ''}
       ${empty ? `<div class="empty">${App._refreshing ? 'Chargement de vos listes…' : 'Aucune liste chargée. Réglages › Listes › Actualiser.'}</div>` : ''}
+      ${favShelf}
       ${shelf('Reprendre', resumeHtml)}
       ${shelf('Chaînes regardées récemment', liveHtml)}
-      ${shelf('Mes favoris', favHtml)}
       ${shelf('Films ajoutés récemment', movies.map((m) => posterCard(m, 'movie')).join(''))}
       ${shelf('Séries ajoutées récemment', series.map((s) => posterCard(s, 'series')).join(''))}
     </div>`;
@@ -599,6 +797,47 @@ const HomeView = {
   },
 };
 
+function favHtmlFn(favs) {
+  const head = `<h3 style="display:flex;align-items:center;gap:8px"><svg style="color:var(--gold);width:20px;height:20px"><use href="#i-star"/></svg>Mes favoris${favs.length ? `<button class="btn small" data-goto="fav" style="margin-left:8px">Tout voir</button>` : ''}</h3>`;
+  if (!favs.length) return `<section class="shelf">${head}<div class="hint-row">Ajoutez vos chaînes, films et séries préférés avec l'étoile ★ : ils apparaîtront ici.</div></section>`;
+  const html = favs.map((f) => f.kind === 'live'
+    ? `<button class="wide-card" data-kind="live" data-id="${esc(f.id)}"><div class="img">${f.logo ? `<img src="${esc(f.logo)}" loading="lazy">` : `<b>${esc(f.name)}</b>`}</div><div class="t">${esc(f.name)}</div><div class="s">Direct</div></button>`
+    : posterCard(Lib.find(f.kind, f.id) || f, f.kind)).join('');
+  return `<section class="shelf">${head}<div class="shelf-row">${html}</div></section>`;
+}
+
+// ---------- menu du profil (en haut à droite) ----------
+const Menu = {
+  isOpen() { return !$('#menu').hidden; },
+  close() { $('#menu').hidden = true; },
+  toggle() { this.isOpen() ? this.close() : this.open(); },
+  open() {
+    const cur = Account.get();
+    const accs = Account.list();
+    $('#menu').innerHTML = `<div class="mh"><span class="av">${esc(Profile.initial())}</span><div><b>${esc(Profile.name())}</b><small>${cur ? esc(Account.label(cur)) : ''}</small></div></div>
+      <button class="mi" data-m="rename">Modifier le nom</button>
+      <div class="ml">Comptes</div>
+      ${accs.map((a, i) => `<button class="mi${cur && Account.id(a) === Account.id(cur) ? ' cur' : ''}" data-m="use" data-i="${i}"><span class="dot"></span><span style="min-width:0">${esc(Account.label(a))}<small>${a.type === 'm3u' ? 'Lien M3U' : esc(a.server)}</small></span></button>`).join('')}
+      <button class="mi" data-m="add">＋ Ajouter un compte</button>
+      <hr><button class="mi" data-m="account">Réglages du compte</button>
+      <button class="mi danger" data-m="logout">Se déconnecter</button>`;
+    $('#menu').hidden = false;
+    if (document.body.classList.contains('kb')) $('#menu .mi').focus();
+  },
+  async action(m, i) {
+    this.close();
+    if (m === 'rename') {
+      const n = await Dialog.open({ title: 'Nom du profil', text: 'Ce nom s\'affiche en haut à droite.', value: Profile.name() === 'Profil' ? '' : Profile.name(), placeholder: 'Votre prénom', ok: 'Enregistrer' });
+      if (n !== null) { Profile.setName(n); App.updateProfile(); toast('Nom enregistré'); }
+    } else if (m === 'use') {
+      const a = Account.list()[+i];
+      if (a && Account.id(a) !== Account.id(Account.get())) App.switchAccount(a);
+    } else if (m === 'add') Login.show('add');
+    else if (m === 'account') SettingsUi.open('compte');
+    else if (m === 'logout') App.logout();
+  },
+};
+
 // ---------- catégories (colonne de gauche) ----------
 function catColumn(kind, sel, extra = []) {
   const counts = Lib[kind].byCat || new Map();
@@ -606,9 +845,10 @@ function catColumn(kind, sel, extra = []) {
   // éléments sans catégorie connue
   const known = new Set(cats.map((c) => c.id));
   for (const id of counts.keys()) if (!known.has(id)) cats.push({ id, name: 'Autres' });
-  const all = [...extra, { id: '*', name: kind === 'live' ? 'Toutes les chaînes' : kind === 'movie' ? 'Tous les films' : 'Toutes les séries', n: Lib[kind].items.length },
-    ...cats.map((c) => ({ ...c, n: counts.get(c.id).length }))];
-  return all.map((c) => `<button class="cat${c.id === sel ? ' on' : ''}" data-cat="${esc(c.id)}"><span>${esc(c.name)}</span>${c.n != null ? `<small>${c.n}</small>` : ''}</button>`).join('');
+  const adult = Lib[kind].adultCats || new Set();
+  const all = [...extra, { id: '*', name: kind === 'live' ? 'Toutes les chaînes' : kind === 'movie' ? 'Tous les films' : 'Toutes les séries', n: Parental.filter(kind, Lib[kind].items).length },
+    ...cats.map((c) => ({ ...c, n: counts.get(c.id).length, lock: Parental.locked && adult.has(c.id) }))];
+  return all.map((c) => `<button class="cat${c.id === sel ? ' on' : ''}" data-cat="${esc(c.id)}"${c.lock ? ' data-lock="1"' : ''}><span>${c.lock ? '🔒 ' : ''}${esc(c.name)}</span>${c.n != null && !c.lock ? `<small>${c.n}</small>` : ''}</button>`).join('');
 }
 
 // ---------- Direct ----------
@@ -686,7 +926,7 @@ const LiveView = {
   },
 
   jumpToNumber(n) {
-    const it = Lib.live.items.find((x) => x.num === n);
+    const it = Parental.filter('live', Lib.live.items).find((x) => x.num === n);
     if (!it) { toast(`Pas de chaîne ${n}`); return; }
     if (App.catSel.live !== '*' && !(Lib.live.byCat.get(App.catSel.live) || []).includes(it)) App.catSel.live = '*';
     App.liveSel = it;
@@ -703,7 +943,7 @@ const GridView = {
     const sel = App.catSel[kind];
     v.innerHTML = `<div class="cols"><div class="cats" id="cats">${catColumn(kind, sel)}</div>
       <div class="main" id="mainScroll"><div class="main-head"><h2 id="catTitle"></h2><span class="count" id="catCount"></span></div><div class="grid" id="grid"></div></div></div>`;
-    let items = sel === '*' ? [...Lib[kind].items].sort((a, b) => (b.added || 0) - (a.added || 0)) : (Lib[kind].byCat.get(sel) || []);
+    let items = sel === '*' ? Parental.filter(kind, [...Lib[kind].items]).sort((a, b) => (b.added || 0) - (a.added || 0)) : (Lib[kind].byCat.get(sel) || []);
     $('#catTitle').textContent = sel === '*' ? (kind === 'movie' ? 'Tous les films' : 'Toutes les séries') : App.catName(kind, sel) || 'Autres';
     $('#catCount').textContent = `${items.length} ${kind === 'movie' ? 'film' : 'série'}${items.length > 1 ? 's' : ''}`;
     if (!items.length) $('#grid').innerHTML = `<div class="empty" style="grid-column:1/-1">${App._refreshing ? 'Chargement…' : 'Rien ici.'}</div>`;
@@ -723,7 +963,7 @@ const FavView = {
     const favs = Fav.all();
     const tab = App.favTab;
     const n = (k) => favs.filter((f) => f.kind === k).length;
-    const list = favs.filter((f) => f.kind === tab);
+    const list = favs.filter((f) => f.kind === tab && !(Parental.locked && Parental.isAdult(f.kind, Lib.find(f.kind, f.id))));
     v.innerHTML = `<div class="main" id="mainScroll" style="height:100%">
       <div class="main-head"><h2>Mes favoris</h2></div>
       <div class="seg-tabs">${KINDS.map((k) => `<button class="cat${k === tab ? ' on' : ''}" data-favtab="${k}"><span>${KIND_LABEL[k]}</span><small>${n(k)}</small></button>`).join('')}</div>
@@ -741,7 +981,7 @@ const SearchView = {
     const words = q.split(/\s+/).filter(Boolean);
     const match = (it) => words.every((w) => it._n.includes(w));
     const res = {};
-    for (const k of KINDS) res[k] = Lib[k].items.filter(match).slice(0, 80);
+    for (const k of KINDS) res[k] = Parental.filter(k, Lib[k].items.filter(match)).slice(0, 80);
     const total = KINDS.reduce((s, k) => s + res[k].length, 0);
     v.innerHTML = `<div class="main" id="mainScroll" style="height:100%">
       <div class="main-head"><h2>Résultats pour « ${esc(App.searchQ)} »</h2><span class="count">${total ? '' : 'Aucun résultat'}</span></div>
@@ -929,8 +1169,10 @@ const SettingsUi = {
   open(sec) { if (sec) this.sec = sec; $('#settings').hidden = false; this.render(); },
   close() { $('#settings').hidden = true; $('#settings').innerHTML = ''; },
   sections: [
+    ['affichage', 'Affichage', 'Heure et débit à l\'écran.'],
     ['lecture', 'Lecture', 'Format du direct, épisodes à la suite.'],
     ['listes', 'Listes', 'Chaînes, films et séries de votre abonnement.'],
+    ['parental', 'Contrôle parental', 'Code à 4 chiffres pour les contenus adultes.'],
     ['historique', 'Historique', 'Ce que vous avez regardé.'],
     ['compte', 'Compte', 'Votre abonnement IPTV.'],
     ['touches', 'Raccourcis', 'Clavier, pavé numérique et souris.'],
@@ -940,14 +1182,24 @@ const SettingsUi = {
     const s = this.sections.find((x) => x[0] === this.sec);
     const choice = (key, opts) => `<div class="choice">${opts.map(([v, l]) => `<button data-set="${key}" data-val="${esc(JSON.stringify(v))}" class="${Settings.get(key) === v ? 'on' : ''}">${l}</button>`).join('')}</div>`;
     let body = '';
-    if (this.sec === 'lecture') {
+    if (this.sec === 'affichage') {
+      body = `<div class="st-row"><div class="l"><b>Afficher l'heure</b><small>En haut de l'écran et pendant la lecture.</small></div>${choice('showClock', [[true, 'Oui'], [false, 'Non']])}</div>
+        <div class="st-row"><div class="l"><b>Afficher le débit</b><small>Pendant le direct : barres de signal et débit en Mb/s, en haut à droite.</small></div>${choice('showBitrate', [[true, 'Oui'], [false, 'Non']])}</div>`;
+    } else if (this.sec === 'lecture') {
       body = `<div class="st-row"><div class="l"><b>Format des chaînes en direct</b><small>Si une chaîne reste noire, l'autre format est essayé tout seul.</small></div>${choice('liveFormat', [['hls', 'HLS d\'abord'], ['ts', 'TS d\'abord']])}</div>
         <div class="st-row"><div class="l"><b>Épisode suivant automatique</b><small>À la fin d'un épisode, le suivant démarre.</small></div>${choice('autoNext', [[true, 'Oui'], [false, 'Non']])}</div>`;
     } else if (this.sec === 'listes') {
       const up = Lib.updated ? new Date(Lib.updated).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }) : 'jamais';
-      body = `<button class="st-row" data-sact="refresh"><div class="l"><b>Actualiser maintenant</b><small>Dernière mise à jour : ${esc(up)}</small></div><span class="v">${App._refreshing ? 'En cours…' : '↻'}</span></button>
+      body = `<button class="st-row" data-sact="refresh"><div class="l"><b>Actualiser maintenant</b><small>Dernière mise à jour : ${esc(up)}</small></div><span class="v">${App._refreshing ? `En cours… ${App.refreshPct || 0} %` : '↻'}</span></button>
+        ${App._refreshing ? `<div class="epgbar" style="margin:-2px 6px 12px"><div style="width:${App.refreshPct || 0}%;background:var(--accent)"></div></div>` : ''}
         <div class="st-row"><div class="l"><b>Actualiser au démarrage</b><small>Les listes enregistrées s'affichent tout de suite, puis se mettent à jour.</small></div>${choice('refreshOnStart', [[true, 'Oui'], [false, 'Non']])}</div>
         <div class="st-row"><div class="l"><b>Contenu</b><small>${Lib.live.items.length} chaînes · ${Lib.movie.items.length} films · ${Lib.series.items.length} séries</small></div></div>`;
+    } else if (this.sec === 'parental') {
+      const n = KINDS.reduce((t, k) => t + ((Lib[k].adultCats && Lib[k].adultCats.size) || 0), 0);
+      body = `<div class="st-row"><div class="l"><b>Protéger les contenus adultes</b><small>${Parental.enabled ? 'Activé : le code est demandé pour ouvrir les catégories adultes.' : 'Désactivé : accès libre, aucun code demandé.'}</small></div>
+          <div class="choice"><button data-sact="par-on" class="${Parental.enabled ? 'on' : ''}">Activé</button><button data-sact="par-off" class="${Parental.enabled ? '' : 'on'}">Désactivé</button></div></div>
+        <button class="st-row" data-sact="par-pin"><div class="l"><b>${Parental.hasPin ? 'Changer le code' : 'Créer le code'}</b><small>${Parental.hasPin ? "L'ancien code est demandé avant le nouveau." : 'Sinon, il sera créé au premier accès à une catégorie adulte.'}</small></div><span class="v">›</span></button>
+        <div class="st-row"><div class="l"><b>Catégories protégées</b><small>${n} catégorie(s) adultes repérées par leur nom (adulte, XXX, +18…). Elles sont aussi masquées dans « Tous », la recherche et l'accueil tant que le code n'est pas saisi. Le verrou revient au retour à l'accueil.</small></div></div>`;
     } else if (this.sec === 'historique') {
       const h = History.all();
       const n = (k) => h.filter((x) => x.kind === k).length;
@@ -965,7 +1217,17 @@ const SettingsUi = {
            <div class="st-row"><div class="l"><b>Expiration</b><small>${esc(exp)}</small></div></div>
            ${ui && ui.max_connections ? `<div class="st-row"><div class="l"><b>Connexions simultanées</b><small>${esc(ui.active_cons || 0)} / ${esc(ui.max_connections)}</small></div></div>` : ''}`
         : `<div class="st-row"><div class="l"><b>Playlist M3U</b><small style="word-break:break-all">${esc(a.m3u)}</small></div></div>`;
-      body += `<button class="st-row danger" data-sact="logout"><div class="l"><b>Se déconnecter</b><small>Revenir à l'écran de connexion (favoris et historique restent sur ce Mac).</small></div></button>`;
+      body = `<div class="st-row"><div class="l"><b>Nom du profil</b><small>Affiché en haut à droite.</small></div><span class="v">${esc(Profile.name())}</span><button class="btn small" data-sact="rename">Modifier</button></div>` + body;
+      body += `<button class="st-row" data-sact="edit"><div class="l"><b>Modifier les identifiants</b><small>Adresse du serveur, nom d'utilisateur, mot de passe.</small></div><span class="v">›</span></button>`;
+      const accs = Account.list();
+      body += `<h3 style="margin:22px 0 10px;font-size:16px">Comptes enregistrés (${accs.length})</h3>`;
+      body += accs.map((x, i) => {
+        const cur = Account.id(x) === Account.id(a);
+        return `<div class="st-row"><div class="l"><b>${esc(Account.label(x))}${cur ? ' <span style="color:#4ADE80;font-size:12px">● actif</span>' : ''}</b><small>${x.type === 'm3u' ? 'Lien M3U' : esc(x.server)}</small></div>
+          ${cur ? '' : `<button class="btn small" data-sact="use-${i}">Utiliser</button>`}<button class="btn small" data-sact="label-${i}">Renommer</button>${cur ? '' : `<button class="btn small" data-sact="del-${i}">Supprimer</button>`}</div>`;
+      }).join('');
+      body += `<button class="st-row" data-sact="add"><div class="l"><b>＋ Ajouter un compte</b><small>Un deuxième abonnement IPTV ; on passe de l'un à l'autre en haut à droite.</small></div></button>`;
+      body += `<button class="st-row danger" data-sact="logout"><div class="l"><b>Se déconnecter</b><small>Retire ce compte de ce Mac (ses favoris et son historique restent enregistrés).</small></div></button>`;
     } else if (this.sec === 'touches') {
       const k = (...ks) => ks.map((x) => `<kbd>${x}</kbd>`).join('');
       body = `<div class="keys">
@@ -995,24 +1257,59 @@ const SettingsUi = {
       <div class="st-cols"><div class="st-cats">${this.sections.map(([id, l]) => `<button class="cat${id === this.sec ? ' on' : ''}" data-sec="${id}"><span>${l}</span></button>`).join('')}</div>
       <div class="st-main"><h3>${s[1]}</h3><p class="desc">${s[2]}</p>${body}</div></div></div>`;
   },
-  action(a) {
+  async action(a) {
     if (a === 'close') this.close();
+    else if (a === 'rename') { await Menu.action('rename'); this.render(); }
+    else if (a === 'par-on') { if (!Parental.enabled) { Parental.enabled = true; toast('Protection activée'); App.render(); } this.render(); }
+    else if (a === 'par-off') {
+      if (!Parental.enabled) return;
+      if (Parental.hasPin) {
+        const c = await Dialog.pin('Désactiver la protection', 'Entrez le code parental.');
+        if (c === null) return;
+        if (!(await Parental.check(c))) { toast('Code incorrect'); return; }
+      }
+      Parental.enabled = false; toast('Protection désactivée'); App.render(); this.render();
+    } else if (a === 'par-pin') {
+      if (Parental.hasPin) {
+        const old = await Dialog.pin('Changer le code', "Entrez d'abord l'ancien code.");
+        if (old === null) return;
+        if (!(await Parental.check(old))) { toast('Ancien code incorrect'); return; }
+      }
+      const n1 = await Dialog.pin('Nouveau code', 'Choisissez un code à 4 chiffres.');
+      if (n1 === null) return;
+      const n2 = await Dialog.pin('Confirmer le code', 'Tapez le même code une deuxième fois.');
+      if (n2 === null) return;
+      if (n1 !== n2) { toast('Les deux codes ne sont pas identiques'); return; }
+      await Parental.setPin(n1);
+      toast('Code parental enregistré');
+      App.render(); this.render();
+    }
+    else if (a === 'edit') { this.close(); Login.show('edit', Account.get()); }
+    else if (a === 'add') { this.close(); Login.show('add'); }
+    else if (a.startsWith('use-')) { const x = Account.list()[+a.slice(4)]; if (x) App.switchAccount(x); }
+    else if (a.startsWith('label-')) {
+      const l = Account.list(); const x = l[+a.slice(6)];
+      if (!x) return;
+      const n = await Dialog.open({ title: 'Nom du compte', text: 'Pour reconnaître ce compte dans la liste.', value: x.name || '', placeholder: Account.label({ ...x, name: '' }), ok: 'Enregistrer' });
+      if (n === null) return;
+      const isCur = Account.id(x) === Account.id(Account.get());
+      x.name = n.trim();
+      Store.set('accounts', l);
+      if (isCur) Store.set('account', x);
+      this.render();
+    } else if (a.startsWith('del-')) {
+      const x = Account.list()[+a.slice(4)];
+      if (x && (await Dialog.confirm('Supprimer ce compte ?', Account.label(x), 'Supprimer'))) { Account.remove(x); this.render(); }
+    }
     else if (a === 'refresh') { App.refresh(true); setTimeout(() => this.render(), 50); }
     else if (a.startsWith('hist-')) {
       const g = a.slice(5);
-      if (!confirm(g === 'all' ? 'Effacer tout l\'historique ?' : 'Effacer cet historique ?')) return;
+      if (!(await Dialog.confirm(g === 'all' ? 'Effacer tout l\'historique ?' : 'Effacer cet historique ?', 'Les positions de reprise concernées sont aussi effacées.', 'Effacer'))) return;
       History.clear(g === 'series' ? 'episode' : g);
       toast('Historique effacé');
       this.render();
       App.render();
-    } else if (a === 'logout') {
-      if (!confirm('Se déconnecter de ce compte ?')) return;
-      this.close();
-      App.stopPreview();
-      Account.clear();
-      for (const k of KINDS) Lib.setData(k, { cats: [], items: [] });
-      Login.show();
-    }
+    } else if (a === 'logout') App.logout();
   },
 };
 
@@ -1022,13 +1319,19 @@ document.addEventListener('click', (e) => {
   if (!t) return;
   // connexion
   if (t.matches('#loginTabs .seg-b')) return Login.setType(t.dataset.type);
+  if (t.closest('#menu')) { if (t.dataset.m) Menu.action(t.dataset.m, t.dataset.i); return; }
+  if (!t.matches('#btnProfile')) Menu.close();
+  if (t.matches('#btnProfile')) return Menu.toggle();
+  if (t.matches('#loginCancel')) return Login.cancel();
+  if (t.matches('#btnHome')) { Detail.isOpen() && Detail.close(); SettingsUi.isOpen() && SettingsUi.close(); return App.go('home'); }
+  if (t.dataset.goto) return App.go(t.dataset.goto);
   if (t.matches('#btnSettings')) return SettingsUi.open();
   if (t.matches('.tab')) return App.go(t.dataset.view);
 
   // réglages
   if (t.closest('#settings')) {
     if (t.dataset.sec) { SettingsUi.sec = t.dataset.sec; SettingsUi.render(); return; }
-    if (t.dataset.set) { Settings.set(t.dataset.set, JSON.parse(t.dataset.val)); SettingsUi.render(); return; }
+    if (t.dataset.set) { Settings.set(t.dataset.set, JSON.parse(t.dataset.val)); SettingsUi.render(); App.applyDisplay(); return; }
     if (t.dataset.sact) return SettingsUi.action(t.dataset.sact);
     return;
   }
@@ -1043,6 +1346,10 @@ document.addEventListener('click', (e) => {
   if (!t.closest('#view')) return;
 
   if (t.dataset.cat) {
+    if (t.dataset.lock) {
+      Parental.unlock().then((ok) => { if (ok) { App.catSel[App.view] = t.dataset.cat; App.render(); $('#mainScroll') && ($('#mainScroll').scrollTop = 0); } });
+      return;
+    }
     App.catSel[App.view] = t.dataset.cat;
     const kb = document.body.classList.contains('kb');
     App.render();
@@ -1125,10 +1432,12 @@ const NumEntry = {
 
 document.addEventListener('keydown', (e) => {
   if (!$('#player').hidden) return; // le lecteur gère ses touches
-  if (!$('#login').hidden) return;
+  if (!$('#dialog').hidden) return;
+  if (!$('#login').hidden) { if (e.key === 'Escape' && Login.mode) Login.cancel(); return; }
   const inInput = document.activeElement && document.activeElement.tagName === 'INPUT';
 
   if (e.key === 'Escape' || (e.key === 'Backspace' && !inInput)) {
+    if (Menu.isOpen()) { Menu.close(); e.preventDefault(); return; }
     if (SettingsUi.isOpen()) { SettingsUi.close(); e.preventDefault(); return; }
     if (Detail.isOpen()) { Detail.close(); e.preventDefault(); return; }
     if (inInput && document.activeElement.id === 'search') {
