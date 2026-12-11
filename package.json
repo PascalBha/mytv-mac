@@ -1,0 +1,68 @@
+{
+  "name": "mytv-mac",
+  "productName": "My TV",
+  "version": "1.0.0",
+  "description": "My TV pour Mac : lecteur IPTV (Xtream Codes et M3U)",
+  "author": "Pascal",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --mac --arm64 --x64 --publish never"
+  },
+  "dependencies": {
+    "hls.js": "1.7.5",
+    "mpegts.js": "1.8.2"
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.moniptv.mac",
+    "productName": "My TV",
+    "artifactName": "My-TV-${arch}.${ext}",
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "src/**/*",
+      "package.json"
+    ],
+    "mac": {
+      "category": "public.app-category.entertainment",
+      "icon": "build/icon.png",
+      "target": [
+        "dmg"
+      ],
+      "identity": null,
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "extendInfo": {
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": true
+        }
+      }
+    },
+    "dmg": {
+      "title": "My TV",
+      "contents": [
+        {
+          "x": 150,
+          "y": 190
+        },
+        {
+          "x": 390,
+          "y": 190,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ]
+    },
+    "afterPack": "build/adhoc-sign.js"
+  }
+}

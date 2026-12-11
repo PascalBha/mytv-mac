@@ -1,0 +1,26 @@
+# My TV pour Mac
+
+Lecteur IPTV pour Mac (Xtream Codes et liens M3U), avec le même principe que My TV sur Fire TV :
+on entre ses identifiants une fois, puis on a accès au Direct, aux Films, aux Séries et aux Favoris.
+
+## Fonctions
+- Connexion Xtream (serveur, utilisateur, mot de passe) ou lien M3U ; un lien « get.php?username=…&password=… » est reconnu comme un compte Xtream.
+- Accueil : Reprendre, chaînes récentes, favoris, films et séries ajoutés récemment.
+- Direct : catégories à gauche, chaînes au milieu, aperçu vidéo et guide TV (en ce moment / ensuite) à droite.
+- Films et Séries : catégories à gauche, jaquettes, fiche complète (résumé, casting, bande-annonce), saisons et épisodes.
+- Favoris, recherche instantanée, historique avec reprise là où on s'était arrêté, épisode suivant automatique.
+- Direct en HLS puis TS automatiquement si une chaîne reste noire ; « Ouvrir dans VLC » pour les formats que le Mac ne lit pas.
+- Listes enregistrées sur le Mac : l'appli s'ouvre tout de suite, puis met à jour les listes.
+
+## Commandes
+Clavier (comme Netflix sur ordinateur) : Espace = pause, ← → = 10 s (Maj : 1 min), ↑ ↓ = volume ou chaîne (direct),
+F = plein écran, M = son, N = épisode suivant, Échap = retour, ⌘F ou / = recherche, ⌘, = réglages.
+Pavé numérique : taper le numéro d'une chaîne. Souris : clic, double-clic = plein écran, molette = volume.
+
+## Compilation
+GitHub Actions (`.github/workflows/build.yml`) compile l'appli sur un Mac de GitHub et publie deux fichiers dans Releases :
+- `My-TV-arm64.dmg` : Mac à puce Apple (M1, M2, M3, M4…)
+- `My-TV-x64.dmg` : Mac Intel
+
+L'appli n'est pas signée par Apple (signature « ad hoc ») : à la première ouverture, il faut l'autoriser dans
+Réglages Système › Confidentialité et sécurité › « Ouvrir quand même ».
