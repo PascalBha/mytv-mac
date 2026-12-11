@@ -1,0 +1,39 @@
+name: Compiler l'appli Mac
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Installer
+        run: npm install --no-audit --no-fund
+
+      - name: Compiler (Mac à puce Apple et Mac Intel)
+        run: npm run dist
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: Publier
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: mac-${{ github.run_number }}
+          name: My TV pour Mac (version ${{ github.run_number }})
+          make_latest: true
+          body: |
+            My-TV-arm64.dmg : Mac avec puce Apple (M1, M2, M3, M4…)
+            My-TV-x64.dmg : Mac avec processeur Intel
+          files: |
+            dist/My-TV-arm64.dmg
+            dist/My-TV-x64.dmg
