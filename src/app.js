@@ -495,6 +495,7 @@ const App = {
 
   async start() {
     if (Mac.isMac) document.body.classList.add('mac');
+    else $$('[title*="⌘"]').forEach((el) => { el.title = el.title.replace('⌘', 'Ctrl+'); });
     Mac.onMenu((m) => {
       if (m === 'settings') SettingsUi.open();
       if (m === 'search') { if (!$('#player').hidden) return; $('#search').focus(); }
@@ -1229,7 +1230,8 @@ const SettingsUi = {
       body += `<button class="st-row" data-sact="add"><div class="l"><b>＋ Ajouter un compte</b><small>Un deuxième abonnement IPTV ; on passe de l'un à l'autre en haut à droite.</small></div></button>`;
       body += `<button class="st-row danger" data-sact="logout"><div class="l"><b>Se déconnecter</b><small>Retire ce compte de ce Mac (ses favoris et son historique restent enregistrés).</small></div></button>`;
     } else if (this.sec === 'touches') {
-      const k = (...ks) => ks.map((x) => `<kbd>${x}</kbd>`).join('');
+      const C = Mac.isMac ? '⌘' : 'Ctrl';
+      const k = (...ks) => ks.map((x) => `<kbd>${x === '⌘' ? C : x}</kbd>`).join('');
       body = `<div class="keys">
         <h4>Partout</h4>
         <div>${k('←', '↑', '→', '↓')}</div><span>Se déplacer (comme une télécommande)</span>

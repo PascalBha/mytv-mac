@@ -1,0 +1,72 @@
+name: Compiler My TV (Mac et Windows)
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  mac:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Installer
+        run: npm install --no-audit --no-fund
+      - name: Compiler pour Mac (puce Apple et Intel)
+        run: npm run dist
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: |
+            dist/My-TV-arm64.dmg
+            dist/My-TV-x64.dmg
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Installer
+        run: npm install --no-audit --no-fund
+      - name: Compiler pour Windows
+        run: npm run dist:win
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/My-TV-Setup.exe
+
+  publier:
+    needs: [mac, windows]
+    if: ${{ !cancelled() && (needs.mac.result == 'success' || needs.windows.result == 'success') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: sortie
+          merge-multiple: true
+      - name: Publier
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: mytv-${{ github.run_number }}
+          name: My TV (version ${{ github.run_number }})
+          make_latest: true
+          fail_on_unmatched_files: false
+          body: |
+            My-TV-Setup.exe : Windows 10 et 11 (64 bits)
+            My-TV-arm64.dmg : Mac avec puce Apple (M1, M2, M3, M4…)
+            My-TV-x64.dmg : Mac avec processeur Intel
+          files: |
+            sortie/My-TV-Setup.exe
+            sortie/My-TV-arm64.dmg
+            sortie/My-TV-x64.dmg

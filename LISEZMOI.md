@@ -1,4 +1,4 @@
-# My TV pour Mac
+# My TV pour Mac et Windows
 
 Lecteur IPTV pour Mac (Xtream Codes et liens M3U), avec le même principe que My TV sur Fire TV :
 on entre ses identifiants une fois, puis on a accès au Direct, aux Films, aux Séries et aux Favoris.
@@ -11,6 +11,11 @@ on entre ses identifiants une fois, puis on a accès au Direct, aux Films, aux S
 - Favoris, recherche instantanée, historique avec reprise là où on s'était arrêté, épisode suivant automatique.
 - Direct en HLS puis TS automatiquement si une chaîne reste noire ; « Ouvrir dans VLC » pour les formats que le Mac ne lit pas.
 - Listes enregistrées sur le Mac : l'appli s'ouvre tout de suite, puis met à jour les listes.
+
+## Nouveautés 1.4 — version Windows
+- La même appli pour Windows 10 et 11 (64 bits) : installateur My-TV-Setup.exe, ffmpeg inclus.
+- Raccourcis avec Ctrl au lieu de ⌘ sur Windows ; « Ouvrir dans VLC » trouve VLC dans Program Files.
+- La compilation GitHub fabrique les trois fichiers d'un coup (Mac puce Apple, Mac Intel, Windows).
 
 ## Nouveautés 1.3 — contrôle parental (comme sur la Fire TV)
 - Code à 4 chiffres pour les catégories adultes (repérées par leur nom : adulte, XXX, +18…), créé au premier accès.

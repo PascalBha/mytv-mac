@@ -1,15 +1,16 @@
 {
   "name": "mytv-mac",
   "productName": "My TV",
-  "version": "1.3.0",
-  "description": "My TV pour Mac : lecteur IPTV (Xtream Codes et M3U)",
+  "version": "1.4.0",
+  "description": "My TV pour Mac et Windows : lecteur IPTV (Xtream Codes et M3U)",
   "author": "Pascal",
   "license": "UNLICENSED",
   "private": true,
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "dist": "node build/get-ffmpeg.js && electron-builder --mac --arm64 --x64 --publish never"
+    "dist": "node build/get-ffmpeg.js mac && electron-builder --mac --arm64 --x64 --publish never",
+    "dist:win": "node build/get-ffmpeg.js win && electron-builder --win --x64 --publish never"
   },
   "dependencies": {
     "hls.js": "1.7.5",
@@ -66,12 +67,36 @@
     "afterPack": "build/adhoc-sign.js",
     "extraResources": [
       {
-        "from": "build/ffmpeg/${arch}",
+        "from": "build/ffmpeg/${os}-${arch}",
         "to": "ffmpeg",
         "filter": [
-          "ffmpeg"
+          "ffmpeg*"
         ]
       }
-    ]
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "artifactName": "My-TV-Setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "My TV",
+      "installerLanguages": [
+        "fr_FR"
+      ],
+      "language": "1036"
+    }
   }
 }

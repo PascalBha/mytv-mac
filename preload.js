@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('mac', {
   isMac: process.platform === 'darwin',
+  isWin: process.platform === 'win32',
   cacheGet: (key) => ipcRenderer.invoke('cache:get', key),
   cacheSet: (key, text) => ipcRenderer.invoke('cache:set', key, text),
   cacheClear: () => ipcRenderer.invoke('cache:clear'),

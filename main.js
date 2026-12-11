@@ -1,4 +1,4 @@
-// My TV pour Mac — processus principal (fenêtre, menus, accès disque, ouverture dans VLC)
+// My TV pour Mac et Windows — processus principal (fenêtre, menus, accès disque, ouverture dans VLC)
 const { app, BrowserWindow, Menu, ipcMain, shell, session, powerSaveBlocker } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -26,9 +26,11 @@ const Tc = {
   server: null, port: 0, jobs: new Map(), procs: new Map(), seq: 0,
   bin() {
     if (process.env.FFMPEG_PATH) return process.env.FFMPEG_PATH;
-    if (app.isPackaged) return path.join(process.resourcesPath, 'ffmpeg', 'ffmpeg');
-    const local = path.join(__dirname, 'build', 'ffmpeg', process.arch, 'ffmpeg');
-    return process.platform === 'darwin' && fs.existsSync(local) ? local : 'ffmpeg';
+    const exe = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg';
+    if (app.isPackaged) return path.join(process.resourcesPath, 'ffmpeg', exe);
+    const os = process.platform === 'darwin' ? 'mac' : process.platform === 'win32' ? 'win' : 'linux';
+    const local = path.join(__dirname, 'build', 'ffmpeg', `${os}-${process.arch}`, exe);
+    return os !== 'linux' && fs.existsSync(local) ? local : 'ffmpeg';
   },
   available() {
     const b = this.bin();
@@ -54,7 +56,7 @@ const Tc = {
       const args = [...this.inputArgs(url), '-analyzeduration', '4000000', '-probesize', '4000000', '-i', url];
       let err = '';
       let p;
-      try { p = spawn(this.bin(), args); } catch (e) { return resolve({ ok: false, error: String(e) }); }
+      try { p = spawn(this.bin(), args, { windowsHide: true }); } catch (e) { return resolve({ ok: false, error: String(e) }); }
       const t = setTimeout(() => { try { p.kill('SIGKILL'); } catch {} }, 25000);
       p.stderr.on('data', (d) => { err += d; if (err.length > 200000) err = err.slice(-200000); });
       p.on('error', (e) => { clearTimeout(t); resolve({ ok: false, error: String(e) }); });
@@ -95,6 +97,7 @@ const Tc = {
         // image réencodée en H.264 (puce vidéo du Mac : rapide et peu gourmand), 1080p maximum
         a.push('-vf', "scale='min(1920,iw)':-2", '-pix_fmt', 'yuv420p');
         if (process.platform === 'darwin') a.push('-c:v', 'h264_videotoolbox', '-b:v', '8M', '-maxrate', '10M', '-allow_sw', '1', '-realtime', '1');
+        // Windows : x264 rapide (fonctionne sur tous les PC)
         else a.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21');
       }
     }
@@ -114,7 +117,7 @@ const Tc = {
       if (!job) { res.writeHead(404); return res.end(); }
       // un seul flux converti à la fois (les abonnements IPTV limitent les connexions)
       this.stopAll();
-      const p = spawn(this.bin(), this.args(job));
+      const p = spawn(this.bin(), this.args(job), { windowsHide: true });
       this.procs.set(m[1], p);
       let errTxt = '';
       p.stderr.on('data', (d) => { errTxt = (errTxt + d).slice(-4000); });
@@ -141,6 +144,8 @@ function createWindow() {
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     trafficLightPosition: { x: 18, y: 22 },
     show: false,
+    autoHideMenuBar: process.platform !== 'darwin',
+    icon: path.join(__dirname, 'src', 'icon.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -194,7 +199,7 @@ function setupMenu() {
       submenu: [
         { role: 'about', label: 'À propos de My TV' },
         { type: 'separator' },
-        { label: 'Réglages…', accelerator: 'Cmd+,', click: () => win && win.webContents.send('menu', 'settings') },
+        { label: 'Réglages…', accelerator: 'CmdOrCtrl+,', click: () => win && win.webContents.send('menu', 'settings') },
         { type: 'separator' },
         { role: 'hide', label: 'Masquer My TV' },
         { role: 'hideOthers', label: 'Masquer les autres' },
@@ -231,6 +236,7 @@ function setupMenu() {
     },
     { role: 'windowMenu', label: 'Fenêtre' },
   ];
+  if (!isMac) template[1].submenu.push({ type: 'separator' }, { label: 'Réglages…', accelerator: 'Ctrl+,', click: () => win && win.webContents.send('menu', 'settings') });
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
@@ -250,10 +256,20 @@ ipcMain.handle('open:external', (_e, url) => {
 });
 // Ouvre un flux dans VLC (s'il est installé) quand le format n'est pas lisible ici
 ipcMain.handle('open:vlc', (_e, url) => new Promise((resolve) => {
-  if (process.platform !== 'darwin') return resolve(false);
-  const p = spawn('open', ['-a', 'VLC', url]);
-  p.on('exit', (code) => resolve(code === 0));
-  p.on('error', () => resolve(false));
+  if (process.platform === 'darwin') {
+    const p = spawn('open', ['-a', 'VLC', url]);
+    p.on('exit', (code) => resolve(code === 0));
+    p.on('error', () => resolve(false));
+    return;
+  }
+  if (process.platform === 'win32') {
+    const dirs = [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs')].filter(Boolean);
+    const vlc = dirs.map((d) => path.join(d, 'VideoLAN', 'VLC', 'vlc.exe')).find((f) => fs.existsSync(f));
+    if (!vlc) return resolve(false);
+    try { spawn(vlc, [url], { detached: true, stdio: 'ignore' }).unref(); resolve(true); } catch { resolve(false); }
+    return;
+  }
+  resolve(false);
 }));
 ipcMain.handle('power:block', (_e, on) => {
   if (on && sleepBlock === null) sleepBlock = powerSaveBlocker.start('prevent-display-sleep');
